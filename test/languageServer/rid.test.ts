@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { detectRid } from "../src/languageServer/rid.js";
+import { detectRid } from "../../src/languageServer/rid.js";
 
 describe("detectRid", () => {
   it("maps supported platform/arch pairs to RIDs", () => {

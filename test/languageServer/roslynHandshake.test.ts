@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { decideHandshake, HandshakeInput } from "../src/languageServer/roslynHandshake.js";
+import { decideHandshake, HandshakeInput } from "../../src/languageServer/roslynHandshake.js";
 
 /** Builds a handshake input with sensible empty defaults, overridden per test. */
 function input(over: Partial<HandshakeInput>): HandshakeInput {

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseGetPropertyOutput } from "../src/debug/projectOutput.js";
+import { parseGetPropertyOutput } from "../../src/debug/projectOutput.js";
 
 const jsonOutput = (props: Record<string, unknown>) => JSON.stringify({ Properties: props }, null, 2);
 

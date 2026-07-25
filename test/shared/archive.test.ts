@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
-import { safeJoin } from "../src/shared/archive.js";
+import { safeJoin } from "../../src/shared/archive.js";
 
 describe("safeJoin", () => {
   it("joins a plain relative path onto the base", () => {
