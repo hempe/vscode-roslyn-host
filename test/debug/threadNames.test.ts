@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { describeThread, nameThreads } from "../src/debug/threadNames.js";
+import { describeThread, nameThreads } from "../../src/debug/threadNames.js";
 
 /** Stands in for /proc, so the rules are testable on any platform. */
 const proc = (names: Record<number, string>) => (tid: number) => names[tid];

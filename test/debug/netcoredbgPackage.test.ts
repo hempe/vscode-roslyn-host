@@ -8,7 +8,7 @@ import {
   NETCOREDBG_VERSION,
   releaseAssetUrl,
   toDebugRid,
-} from "../src/debug/netcoredbgPackage.js";
+} from "../../src/debug/netcoredbgPackage.js";
 
 describe("toDebugRid", () => {
   it("passes through the four platforms with a published build", () => {

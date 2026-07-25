@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildServerLaunch, localServerKind } from "../src/languageServer/roslynServer.js";
+import { buildServerLaunch, localServerKind } from "../../src/languageServer/roslynServer.js";
 
 describe("buildServerLaunch", () => {
   it("launches a native apphost directly over stdio", () => {

@@ -16,7 +16,7 @@ import {
   serverEntry,
   serverSupportsRazorCohost,
   versionsToPrune,
-} from "../src/languageServer/roslynPackage.js";
+} from "../../src/languageServer/roslynPackage.js";
 
 describe("packageId / nupkgFileName", () => {
   it("uses the roslyn-language-server tool id (already lowercase)", () => {

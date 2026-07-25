@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DapMessageParser, encodeDapMessage } from "../src/debug/dapFraming.js";
+import { DapMessageParser, encodeDapMessage } from "../../src/debug/dapFraming.js";
 
 const frame = (body: string): Buffer =>
   Buffer.concat([Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n`, "ascii"), Buffer.from(body, "utf8")]);
