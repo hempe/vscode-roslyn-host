@@ -14,7 +14,7 @@ import { getActiveSolution } from "../solutionExplorer/activeSolution/activeSolu
 import { onDidChangeBuildConfiguration } from "../solutionExplorer/buildConfiguration/buildConfigurationState.js";
 import { fallbackMessage, shouldRegisterFallbackFormatter } from "./formattingFallback.js";
 import { conflictChanged, findConflict } from "./conflicts.js";
-import { COMMANDS, LANGUAGE_SERVER_SECTION, STATUS_VIEW } from "../identity.js";
+import { CLAIMS_DEFAULT_FORMATTER, COMMANDS, LANGUAGE_SERVER_SECTION, STATUS_VIEW } from "../identity.js";
 
 
 export function activateLanguageServer(context: vscode.ExtensionContext): { controller: LanguageServerController; state: ServerStateStore } {
@@ -102,7 +102,10 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
     }),
   );
 
-  registerFallbackFormatter(state, context.subscriptions);
+  // The stand-in only makes sense when the manifest names this extension the default formatter.
+  if (CLAIMS_DEFAULT_FORMATTER) {
+    registerFallbackFormatter(state, context.subscriptions);
+  }
 
   void controller.start();
   return { controller, state };
