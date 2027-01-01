@@ -11,13 +11,12 @@ import { privateRuntimeDir } from "../languageServer/runtimeInstall.js";
 import { acquireLease, type Lease } from "../shared/cacheLease.js";
 import { makeReporter } from "../shared/httpDownload.js";
 import { clearVersionCache, pruneVersionCache } from "../shared/versionedCache.js";
-import { DEBUG_SECTION, DEBUGGER_OUTPUT_CHANNEL, debugSetting } from "../identity.js";
+import { DEBUG_SECTION, debugSetting } from "../identity.js";
 import type { DebugAdapterCommand, DotnetDebugger } from "./debuggers.js";
 import type { DebuggerStateStore } from "./debugState.js";
 import { NetcoredbgDescriptorFactory } from "./netcoredbgAdapter.js";
-import type { AdapterFeatures } from "./netcoredbgProxy.js";
 import { cachedSharpDbg, installSharpDbg, sharpDbgCacheRoot } from "./sharpDbgAcquire.js";
-import { SHARPDBG_ENTRY, SHARPDBG_RUNTIME_MAJOR, SHARPDBG_VERSION, sharpDbgCommand } from "./sharpDbgPackage.js";
+import { SHARPDBG_ENTRY, SHARPDBG_FEATURES, SHARPDBG_RUNTIME_MAJOR, SHARPDBG_VERSION, sharpDbgCommand } from "./sharpDbgPackage.js";
 import { sharpDbgPin } from "./sharpDbgPins.js";
 
 /** No .NET runtime SharpDbg can run on. */
@@ -31,21 +30,6 @@ export class SharpDbgRuntimeMissingError extends Error {
     this.name = "SharpDbgRuntimeMissingError";
   }
 }
-
-/** What to tell the user when SharpDbg ended before it answered anything. */
-export function sharpDbgStartFailureMessage(reason: string): string {
-  const line = reason.split("\n").find((l) => l.trim() !== "")?.trim();
-  return (
-    `SharpDbg could not start${line ? `: ${line.replace(/\.$/, "")}` : ""}. ` +
-    `See the '${DEBUGGER_OUTPUT_CHANNEL}' output for details; '${debugSetting("debugger")}' set to netcoredbg uses the other debugger.`
-  );
-}
-
-export const SHARPDBG_FEATURES: AdapterFeatures = {
-  emulateLogpointsAndHitCounts: false,
-  readableValues: false,
-  startFailureMessage: (reason) => sharpDbgStartFailureMessage(reason),
-};
 
 /** A configured SharpDbg: the entry assembly, or the folder that holds it. */
 export function sharpDbgPathEntry(setting: string): string {

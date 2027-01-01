@@ -8,7 +8,10 @@
 // (scripts/sharpdbg/locks) and publishes it framework-dependent. That one archive runs on every
 // platform (the native dbgshim of each is inside it) on a .NET SHARPDBG_RUNTIME_MAJOR runtime or
 // newer. The workflow .github/workflows/sharpdbg.yml attaches it to a release of this repository,
-// and downloadPins.ts pins its SHA-512 like every other download.
+// and sharpDbgPins.ts pins its SHA-512 like every other download.
+
+import { DEBUGGER_OUTPUT_CHANNEL, debugSetting } from "../identity.js";
+import type { AdapterFeatures } from "./netcoredbgProxy.js";
 
 /** The upstream repository. */
 export const SHARPDBG_REPOSITORY = "https://github.com/MattParkerDev/SharpDbg";
@@ -58,3 +61,22 @@ export function sharpDbgCommand(dotnetPath: string, entryPath: string, logFile?:
   }
   return { command: dotnetPath, args };
 }
+
+/** What to tell the user when SharpDbg ended before it answered anything. */
+export function sharpDbgStartFailureMessage(reason: string): string {
+  const line = reason.split("\n").find((l) => l.trim() !== "")?.trim();
+  return (
+    `SharpDbg could not start${line ? `: ${line.replace(/\.$/, "")}` : ""}. ` +
+    `See the '${DEBUGGER_OUTPUT_CHANNEL}' output for details; '${debugSetting("debugger")}' set to netcoredbg uses the other debugger.`
+  );
+}
+
+/**
+ * What the debugger proxy adds around SharpDbg: nothing of netcoredbg's emulation. SharpDbg has
+ * logpoints and hit counts, and shows collections, [DebuggerDisplay] and [DebuggerTypeProxy] itself.
+ */
+export const SHARPDBG_FEATURES: AdapterFeatures = {
+  emulateLogpointsAndHitCounts: false,
+  readableValues: false,
+  startFailureMessage: (reason) => sharpDbgStartFailureMessage(reason),
+};

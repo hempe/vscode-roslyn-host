@@ -538,6 +538,7 @@
     "lint": "oxlint src test --deny-warnings",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:integration": "node test/e2e/run.mjs",
+    "test:dap": "node --import tsx --require ./test/dap/support/register.cjs --test --test-concurrency=1 test/dap/debuggers.dap.ts",
     "notices": "node scripts/generate-third-party-notices.mjs",
     "notices:check": "node scripts/generate-third-party-notices.mjs --check",
     "vscode:prepublish": "npm run build",
