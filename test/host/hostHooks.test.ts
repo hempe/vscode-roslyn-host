@@ -6,8 +6,10 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import {
+  setHostProjects,
   awaitHostSolutionChoice,
   currentHost,
+  hostFiles,
   hostSolution,
   onDidChangeHostWorkspace,
   registerHost,
@@ -41,6 +43,17 @@ describe("registerHost", () => {
 });
 
 describe("the stand-ins use the host's hooks", () => {
+  it("files: the host's loose projects for project globs, else its findFiles, else nothing", async () => {
+    const app = path.join(root, "App", "App.csproj");
+    assert.equal(await hostFiles(["**/*.csproj"]), undefined);
+    const registration = registerHost({ findFiles: async (globs) => globs.map((g) => path.join(root, g.replace("**/*", "Found"))) });
+    assert.deepEqual(await hostFiles(["**/*.csproj"]), [path.join(root, "Found.csproj")]);
+    setHostProjects([app]);
+    assert.deepEqual(await hostFiles(["**/*.csproj"]), [app]);
+    assert.deepEqual(await hostFiles(["**/*.{razor,cshtml}"]), [path.join(root, "Found.{razor,cshtml}")]);
+    registration.dispose();
+  });
+
   it("restore: the host's restore, with force passed on", async () => {
     const calls: unknown[] = [];
     const registration = registerHost({ restore: async (project, options) => void calls.push([project, options]) });

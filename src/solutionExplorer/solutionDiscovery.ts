@@ -3,18 +3,14 @@
 // discovery, with its excludes), else a plain search that skips build output.
 
 import * as vscode from "vscode";
-import { currentHost, hostProjects } from "../host/hostWorkspace.js";
+import { hostFiles } from "../host/hostWorkspace.js";
 
 const EXCLUDE = "**/{bin,obj,node_modules,.git}/**";
 
 export async function findWorkspaceFiles(globs: readonly string[]): Promise<vscode.Uri[]> {
-  const projects = hostProjects();
-  if (projects && globs.every((g) => /proj\}?$/.test(g))) {
-    return projects.map((p) => vscode.Uri.file(p));
-  }
-  const hostFind = currentHost()?.findFiles;
-  if (hostFind) {
-    return (await hostFind(globs)).map((p) => vscode.Uri.file(p));
+  const fromHost = await hostFiles(globs);
+  if (fromHost) {
+    return fromHost.map((p) => vscode.Uri.file(p));
   }
   const found = await Promise.all(globs.map((glob) => vscode.workspace.findFiles(glob, EXCLUDE)));
   const seen = new Map<string, vscode.Uri>();

@@ -83,6 +83,17 @@ export function registerHost(next: CSharpLanguageServerHost): { dispose(): void 
 }
 
 /**
+ * Workspace files for these globs as the host sees them: its loose projects when it opened some and
+ * only project globs are asked for, else its findFiles hook, else undefined (the caller searches).
+ */
+export async function hostFiles(globs: readonly string[]): Promise<readonly string[] | undefined> {
+  if (projects && globs.every((glob) => /proj\}?$/.test(glob))) {
+    return projects;
+  }
+  return host?.findFiles ? await host.findFiles(globs) : undefined;
+}
+
+/**
  * The project files a .sln or .slnx names, resolved against the solution's folder. Enough for the
  * restore check; solution folders and other items are skipped.
  */

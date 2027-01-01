@@ -1,0 +1,17 @@
+{
+  "name": "csharp-language-server-api-consumer",
+  "displayName": "C# Language Server API consumer (test)",
+  "description": "Test extension: depends on the C# Language Server and calls every function of its API. Used by the checks in test/e2e.",
+  "version": "0.0.1",
+  "publisher": "placeholder-test",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "extensionDependencies": [
+    "placeholder.csharp-language-server"
+  ]
+}
