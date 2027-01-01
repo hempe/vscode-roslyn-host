@@ -1,0 +1,118 @@
+// Ours. The extension's own identity: every id in package.json is in its own namespace (identity.ts),
+// none is taken from the C# extensions or from jomblebee's C# Solution Explorer, and it does not claim
+// to be the default C# formatter. VS Code merges manifests of all installed extensions, so a shared id
+// means two extensions fight over one setting, command, view or debug type.
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as path from "node:path";
+import {
+  CLAIMS_DEFAULT_FORMATTER,
+  COMMANDS,
+  CONFLICTING_EXTENSIONS,
+  DEBUG_SECTION,
+  LANGUAGE_CLIENT_ID,
+  LANGUAGE_SERVER_SECTION,
+  NETCOREDBG_DEBUG_TYPE,
+  STATUS_VIEW,
+} from "../src/identity.js";
+
+const root = process.cwd();
+const text = readFileSync(path.join(root, "package.json"), "utf8");
+const manifest = JSON.parse(text) as {
+  activationEvents: string[];
+  contributes: {
+    configuration: { properties: Record<string, unknown> }[];
+    commands: { command: string }[];
+    views: Record<string, { id: string }[]>;
+    debuggers: { type: string }[];
+    configurationDefaults?: Record<string, Record<string, unknown>>;
+  };
+};
+const NAMESPACE = "csharpLanguageServer.";
+
+describe("the extension's own identity", () => {
+  it("keeps every setting under its own sections", () => {
+    const keys = manifest.contributes.configuration.flatMap((c) => Object.keys(c.properties));
+    assert.ok(keys.length > 0);
+    const foreign = keys.filter((k) => !k.startsWith(`${LANGUAGE_SERVER_SECTION}.`) && !k.startsWith(`${DEBUG_SECTION}.`));
+    assert.deepEqual(foreign, []);
+    assert.ok(LANGUAGE_SERVER_SECTION.startsWith(NAMESPACE) && DEBUG_SECTION.startsWith(NAMESPACE));
+  });
+
+  it("contributes the settings the code reads, and no others", () => {
+    const keys = manifest.contributes.configuration.flatMap((c) => Object.keys(c.properties)).sort();
+    const server = [
+      "enabled", "version", "serverPath", "logLevel", "loadMode", "restoreForeignProjects", "diagnosticsScope",
+      "reportInformationAsHint", "inlayHints.parameterNames", "inlayHints.types", "codeLens.references", "codeLens.tests",
+      "navigation.decompiledSources", "navigation.sourceLinkAndEmbeddedSources", "formatting.sortUsings", "razor.enabled",
+    ].map((k) => `${LANGUAGE_SERVER_SECTION}.${k}`);
+    const debug = ["version", "debuggerPath", "logging"].map((k) => `${DEBUG_SECTION}.${k}`);
+    assert.deepEqual(keys, [...server, ...debug].sort());
+  });
+
+  it("does not analyse the whole solution by default (heavy on big solutions)", () => {
+    const props = Object.assign({}, ...manifest.contributes.configuration.map((c) => c.properties)) as Record<string, { default?: unknown }>;
+    assert.equal(props[`${LANGUAGE_SERVER_SECTION}.diagnosticsScope`].default, "openFiles");
+  });
+
+  it("keeps every command in its namespace and contributes the palette commands the code registers", () => {
+    const ids = manifest.contributes.commands.map((c) => c.command);
+    assert.deepEqual(ids.filter((id) => !id.startsWith(NAMESPACE)), []);
+    const palette = Object.entries(COMMANDS)
+      .filter(([key]) => !["status", "applyNestedCodeAction", "openSettings"].includes(key))
+      .map(([, id]) => id);
+    assert.deepEqual(palette.filter((id) => !ids.includes(id)), []);
+    for (const id of Object.values(COMMANDS)) {
+      assert.ok(id.startsWith(NAMESPACE), id);
+    }
+  });
+
+  it("contributes its status view under its own id", () => {
+    const views = Object.values(manifest.contributes.views).flat().map((v) => v.id);
+    assert.deepEqual(views, [STATUS_VIEW]);
+    assert.ok(STATUS_VIEW.startsWith(NAMESPACE));
+  });
+
+  it("registers the debugger under its own type, which activates the extension", () => {
+    assert.deepEqual(manifest.contributes.debuggers.map((d) => d.type), [NETCOREDBG_DEBUG_TYPE]);
+    assert.ok(manifest.activationEvents.includes(`onDebugResolve:${NETCOREDBG_DEBUG_TYPE}`));
+    assert.notEqual(NETCOREDBG_DEBUG_TYPE, "csharp-netcoredbg"); // jomblebee's
+    assert.ok(!["coreclr", "clr", "dotnet", "monovsdbg"].includes(NETCOREDBG_DEBUG_TYPE)); // the C# extensions'
+  });
+
+  it("names its language client in its namespace (VS Code reads <id>.trace.server)", () => {
+    assert.ok(LANGUAGE_CLIENT_ID.startsWith(NAMESPACE));
+  });
+
+  it("uses no id of jomblebee's extension or the C# extensions anywhere in the manifest", () => {
+    for (const taken of ["csharpSolutionExplorer", "csharp-netcoredbg", "roslyn.client", "dotnet.test.run", '"coreclr"']) {
+      assert.ok(!text.includes(taken), `package.json mentions ${taken}`);
+    }
+  });
+
+  it("is not the default formatter: it formats only while its server runs", () => {
+    assert.equal(CLAIMS_DEFAULT_FORMATTER, false);
+    const claims = Object.values(manifest.contributes.configurationDefaults ?? {}).filter(
+      (block) => typeof block === "object" && block !== null && "editor.defaultFormatter" in block,
+    );
+    assert.deepEqual(claims, []);
+  });
+
+  it("stays off for both C# extensions and for jomblebee's C# Solution Explorer", () => {
+    assert.deepEqual(
+      CONFLICTING_EXTENSIONS.map((e) => e.id).sort(),
+      ["jomblebee.jomblebee-csharp-solution-explorer", "ms-dotnettools.csharp", "muhammad-sammy.csharp"],
+    );
+  });
+});
+
+describe("the README", () => {
+  const readme = readFileSync(path.join(root, "README.md"), "utf8");
+  it("lists the new names", () => {
+    for (const name of [LANGUAGE_SERVER_SECTION, DEBUG_SECTION, NETCOREDBG_DEBUG_TYPE, STATUS_VIEW, COMMANDS.restart]) {
+      assert.ok(readme.includes(name), `README.md does not name ${name}`);
+    }
+  });
+});

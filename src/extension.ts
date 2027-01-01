@@ -11,6 +11,7 @@ import { clearDebuggerCache } from "./debug/netcoredbgDownloader.js";
 import { NetcoredbgDescriptorFactory } from "./debug/netcoredbgAdapter.js";
 import { setHostProjects, setHostSolution, hostSolution } from "./host/hostWorkspace.js";
 import { activateLanguageServer } from "./languageServer/activate.js";
+import { COMMANDS } from "./identity.js";
 import { setBuildConfiguration } from "./solutionExplorer/buildConfiguration/buildConfigurationState.js";
 
 export function activate(context: vscode.ExtensionContext): CSharpLanguageServerApi {
@@ -85,7 +86,7 @@ function activateDebugAdapter(context: vscode.ExtensionContext): void {
         void vscode.debug.startDebugging(session.workspaceFolder, again, { noDebug: session.configuration.noDebug === true });
       }
     }),
-    vscode.commands.registerCommand("csharpLanguageServer.debug.clearCache", async () => {
+    vscode.commands.registerCommand(COMMANDS.debugClearCache, async () => {
       await clearDebuggerCache(context.globalStorageUri);
       void vscode.window.showInformationMessage("The downloaded .NET debugger was removed. It will be fetched again on the next debug session.");
     }),

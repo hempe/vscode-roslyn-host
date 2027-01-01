@@ -1,7 +1,7 @@
 {
   "name": "csharp-language-server",
   "displayName": "C# Language Server (Roslyn + netcoredbg)",
-  "description": "DRAFT, not published. The Roslyn language server and the netcoredbg debugger from jomblebee's C# Solution Explorer as a small extension other extensions can depend on.",
+  "description": "DRAFT, not published. The Roslyn language server and the netcoredbg debugger from jomblebee's C# Solution Explorer as a small extension other extensions can depend on. Stays off while another C# extension runs its own server.",
   "version": "0.0.1",
   "publisher": "placeholder",
   "license": "MIT",
@@ -17,7 +17,7 @@
   "activationEvents": [
     "onLanguage:csharp",
     "onLanguage:aspnetcorerazor",
-    "onDebugResolve:csharp-netcoredbg"
+    "onDebugResolve:csharpLanguageServer.netcoredbg"
   ],
   "contributes": {
     "languages": [
@@ -59,25 +59,25 @@
     ],
     "configuration": [
       {
-        "id": "csharpSolutionExplorer.languageServer",
+        "id": "csharpLanguageServer",
         "title": "C# Language Server",
         "properties": {
-          "csharpSolutionExplorer.languageServer.enabled": {
+          "csharpLanguageServer.server.enabled": {
             "type": "boolean",
             "default": true,
-            "description": "Run the C# language server (Roslyn) for IntelliSense, diagnostics, and hover. The server is downloaded on first use and cached globally. Automatically stays off when the Microsoft C# extension (ms-dotnettools.csharp) is installed, to avoid running two language servers."
+            "description": "Run the C# language server (Roslyn) for IntelliSense, diagnostics, and hover. The server is downloaded on first use and cached globally. Stays off while the Microsoft C# extension (ms-dotnettools.csharp), the Open VSX C# extension (muhammad-sammy.csharp) or jomblebee's C# Solution Explorer is enabled, as each runs its own C# language server."
           },
-          "csharpSolutionExplorer.languageServer.version": {
+          "csharpLanguageServer.server.version": {
             "type": "string",
             "default": "",
             "description": "Pin a specific roslyn-language-server version to download from the Roslyn language server feed. Leave empty to use the version this extension pins."
           },
-          "csharpSolutionExplorer.languageServer.serverPath": {
+          "csharpLanguageServer.server.serverPath": {
             "type": "string",
             "default": "",
             "description": "Absolute path to a locally installed C# language server (the Microsoft.CodeAnalysis.LanguageServer executable or DLL). When set, the server is used as-is and nothing is downloaded — useful for offline or enterprise environments. Razor cohosting expects the Razor files (RazorExtension.dll, Targets/) next to it, as in the roslyn-language-server package."
           },
-          "csharpSolutionExplorer.languageServer.logLevel": {
+          "csharpLanguageServer.server.logLevel": {
             "type": "string",
             "enum": [
               "Trace",
@@ -100,7 +100,7 @@
             "default": "Information",
             "description": "Log verbosity passed to the C# language server (--logLevel)."
           },
-          "csharpSolutionExplorer.languageServer.loadMode": {
+          "csharpLanguageServer.server.loadMode": {
             "type": "string",
             "enum": [
               "auto",
@@ -117,7 +117,7 @@
             "default": "auto",
             "description": "What the C# language server loads. Referenced projects (ProjectReference) always load automatically regardless of this setting — it only chooses the entry point."
           },
-          "csharpSolutionExplorer.languageServer.restoreForeignProjects": {
+          "csharpLanguageServer.server.restoreForeignProjects": {
             "type": "string",
             "enum": [
               "ask",
@@ -130,15 +130,9 @@
               "Do not check."
             ],
             "default": "ask",
-            "markdownDescription": "What to do when, after loading, projects turn out to have been restored on another machine or under another path: their `obj/project.assets.json` names a NuGet package folder that does not exist here, or another project path. This happens when a dev container and its host share one folder, or a folder is copied to another machine. The language server cannot load such projects, and its own automatic restore does not cover them because the file is present. See [Language server](https://github.com/Jomblebee/csharp-solution-explorer/blob/main/docs/language-server.md#projects-restored-elsewhere)."
+            "markdownDescription": "What to do when, after loading, projects turn out to have been restored on another machine or under another path: their `obj/project.assets.json` names a NuGet package folder that does not exist here, or another project path. This happens when a dev container and its host share one folder, or a folder is copied to another machine. The language server cannot load such projects, and its own automatic restore does not cover them because the file is present."
           },
-          "csharpSolutionExplorer.languageServer.solutionPath": {
-            "type": "string",
-            "default": "",
-            "markdownDescription": "Deprecated: use `#csharpSolutionExplorer.solution#`. Still read when that setting is empty.",
-            "markdownDeprecationMessage": "Use `#csharpSolutionExplorer.solution#` instead: the Solution Explorer and the language server now share one active solution."
-          },
-          "csharpSolutionExplorer.languageServer.diagnosticsScope": {
+          "csharpLanguageServer.server.diagnosticsScope": {
             "type": "string",
             "enum": [
               "openFiles",
@@ -146,19 +140,19 @@
               "none"
             ],
             "enumDescriptions": [
-              "Report errors and warnings only for files you have open. Closed files are still understood for navigation and IntelliSense.",
-              "Report errors and warnings for every file in the loaded solution/projects, including files you have not opened (default). Uses more CPU and memory on large solutions.",
+              "Report errors and warnings only for files you have open (default). Closed files are still understood for navigation and IntelliSense.",
+              "Report errors and warnings for every file in the loaded solution/projects, including files you have not opened. Uses more CPU and memory on large solutions.",
               "Do not compute background diagnostics; errors appear only while typing in a file."
             ],
-            "default": "fullSolution",
+            "default": "openFiles",
             "description": "How widely the C# language server reports diagnostics (errors/warnings). 'fullSolution' analyzes closed files too. This only affects proactive diagnostics — go-to-definition, find-references, and rename already work across closed files whenever their project is loaded."
           },
-          "csharpSolutionExplorer.languageServer.reportInformationAsHint": {
+          "csharpLanguageServer.server.reportInformationAsHint": {
             "type": "boolean",
             "default": true,
             "description": "Show the language server's suggestions of severity Information (such as CA1822, member can be static, or IDE0059, unnecessary assignment) as hints: faint dots under the code instead of a squiggle, as Visual Studio shows them, and not in the Problems panel. As Microsoft's C# extension does by default. Changing it restarts the language server."
           },
-          "csharpSolutionExplorer.languageServer.inlayHints.parameterNames": {
+          "csharpLanguageServer.server.inlayHints.parameterNames": {
             "type": "string",
             "enum": [
               "none",
@@ -173,7 +167,7 @@
             "default": "literals",
             "markdownDescription": "Show parameter names before arguments in C# and Razor as inlay hints. `#editor.inlayHints.enabled#` `off` hides all inlay hints."
           },
-          "csharpSolutionExplorer.languageServer.inlayHints.types": {
+          "csharpLanguageServer.server.inlayHints.types": {
             "type": "string",
             "enum": [
               "none",
@@ -188,47 +182,47 @@
             "default": "var",
             "markdownDescription": "Show inferred types in C# and Razor as inlay hints. `#editor.inlayHints.enabled#` `off` hides all inlay hints."
           },
-          "csharpSolutionExplorer.languageServer.codeLens.references": {
+          "csharpLanguageServer.server.codeLens.references": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Show the reference count above types and members; a click lists the references. `#editor.codeLens#` turns off all CodeLens."
           },
-          "csharpSolutionExplorer.languageServer.codeLens.tests": {
+          "csharpLanguageServer.server.codeLens.tests": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Show **Run Test** and **Debug Test** above test methods and classes. `#editor.codeLens#` turns off all CodeLens."
           },
-          "csharpSolutionExplorer.languageServer.navigation.decompiledSources": {
+          "csharpLanguageServer.server.navigation.decompiledSources": {
             "type": "boolean",
             "default": true,
             "description": "Go to Definition into a library shows decompiled code. Off: only the signatures."
           },
-          "csharpSolutionExplorer.languageServer.navigation.sourceLinkAndEmbeddedSources": {
+          "csharpLanguageServer.server.navigation.sourceLinkAndEmbeddedSources": {
             "type": "boolean",
             "default": true,
             "description": "Go to Definition into a library shows its original source when the library carries it (embedded sources). The server does not download Source Link files."
           },
-          "csharpSolutionExplorer.languageServer.formatting.sortUsings": {
+          "csharpLanguageServer.server.formatting.sortUsings": {
             "type": "boolean",
             "default": true,
             "markdownDescription": "Sort `using` directives when a C# file is formatted (Format Document, format on save). It only sorts: unused ones are kept, none are removed. Set to `false` to leave their order alone. Follows `dotnet_sort_system_directives_first` and `dotnet_separate_import_directive_groups` in `.editorconfig`."
           },
-          "csharpSolutionExplorer.languageServer.razor.enabled": {
+          "csharpLanguageServer.server.razor.enabled": {
             "type": "boolean",
             "default": true,
             "description": "Provide Razor (.razor / .cshtml) language features by cohosting — the Razor service (bundled inside the C# language server package) is loaded into the same process, with no second server. Roslyn handles the C# parts and VS Code's built-in HTML service the HTML parts. The bundled 5.10 server has built-in Razor support, so this works out of the box; an older server set via a version/serverPath override falls back to syntax highlighting only. Has no effect when the C# language server itself is off."
           },
-          "csharpSolutionExplorer.debug.version": {
+          "csharpLanguageServer.debug.version": {
             "type": "string",
             "default": "",
             "description": "netcoredbg release tag to download, as listed on github.com/Samsung/netcoredbg/releases. Leave empty to use the version this extension pins, or an older one on Linux systems whose glibc is too old for it."
           },
-          "csharpSolutionExplorer.debug.debuggerPath": {
+          "csharpLanguageServer.debug.debuggerPath": {
             "type": "string",
             "default": "",
             "description": "Path to a locally built netcoredbg executable (or the folder containing it), used instead of downloading one. Required on platforms with no published build: Intel macOS, Windows on ARM, and musl-based Linux such as Alpine."
           },
-          "csharpSolutionExplorer.debug.logging": {
+          "csharpLanguageServer.debug.logging": {
             "type": "boolean",
             "default": false,
             "description": "Write a netcoredbg trace log next to the debug adapter. Only useful when diagnosing debugger problems."
@@ -238,42 +232,42 @@
     ],
     "commands": [
       {
-        "command": "csharpSolutionExplorer.languageServer.showMenu",
+        "command": "csharpLanguageServer.showMenu",
         "title": "Server Actions…",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.restart",
+        "command": "csharpLanguageServer.restart",
         "title": "Restart Server",
         "icon": "$(refresh)",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.stop",
+        "command": "csharpLanguageServer.stop",
         "title": "Stop Server",
         "icon": "$(stop)",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.start",
+        "command": "csharpLanguageServer.start",
         "title": "Start Server",
         "icon": "$(play)",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.showLogs",
+        "command": "csharpLanguageServer.showLogs",
         "title": "Show Server Logs",
         "icon": "$(output)",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.openCacheFolder",
+        "command": "csharpLanguageServer.openCacheFolder",
         "title": "Open Server Cache Folder",
         "icon": "$(folder)",
         "category": "C# Language Server"
       },
       {
-        "command": "csharpSolutionExplorer.languageServer.clearCache",
+        "command": "csharpLanguageServer.clearCache",
         "title": "Clear Server Cache",
         "icon": "$(trash)",
         "category": "C# Language Server"
@@ -287,7 +281,7 @@
     "views": {
       "explorer": [
         {
-          "id": "csharpSolutionExplorer.languageServerView",
+          "id": "csharpLanguageServer.status",
           "name": "C# Language Server",
           "visibility": "collapsed"
         }
@@ -295,7 +289,7 @@
     },
     "debuggers": [
       {
-        "type": "csharp-netcoredbg",
+        "type": "csharpLanguageServer.netcoredbg",
         "label": "C# (netcoredbg)",
         "languages": [
           "csharp",
@@ -355,16 +349,7 @@
       {
         "language": "aspnetcorerazor"
       }
-    ],
-    "configurationDefaults": {
-      "[csharp]": {
-        "editor.defaultFormatter": "placeholder.csharp-language-server"
-      },
-      "[aspnetcorerazor]": {
-        "editor.defaultFormatter": "placeholder.csharp-language-server",
-        "editor.formatOnType": true
-      }
-    }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",
