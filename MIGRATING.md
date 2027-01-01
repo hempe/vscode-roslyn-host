@@ -82,7 +82,8 @@ Dispose the registration when you deactivate.
 - Your configuration provider (build first, launch profiles, terminals) registers for the same type
   and resolves your own attributes (`project`, `launchProfile`, ...) into those.
 - Your `debuggers` contribution can use the same `type`: VS Code merges it with this one's, so your
-  attributes appear in `launch.json` IntelliSense.
+  attributes appear in `launch.json` IntelliSense. Without it, `launch.json` flags them ("Property
+  project is not allowed").
 - `program` is not required in `launch.json`, so your project-based configurations get no warning.
   Your provider fills it in; a launch that still has no `program` when it starts fails with a
   message that says so.
