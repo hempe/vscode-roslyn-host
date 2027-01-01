@@ -165,13 +165,11 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
 
     async closeSolution() {
       const before = { solution: hostSolution(), projects: hostProjects(), choice: hostSolutionChoice() };
-      if (before.solution === undefined && before.projects === undefined && before.choice === undefined) {
-        return;
-      }
+      // Also with nothing set: it is the host's answer a first load may be waiting for (opensWorkspace).
       // The listener in languageServer/activate.ts restarts a server that loaded the solution, right here.
       setHostSolution(undefined);
-      if (deps.loadMode() === "openProjects") {
-        return; // That mode never reads the host's choice.
+      if ((before.solution === undefined && before.projects === undefined && before.choice === undefined) || deps.loadMode() === "openProjects") {
+        return; // Nothing loaded was the host's, or the mode never reads the host's choice.
       }
       // Loose projects are left out: the host's and the ones found without it cannot be told apart.
       const stale = (status: ServerStatus) =>

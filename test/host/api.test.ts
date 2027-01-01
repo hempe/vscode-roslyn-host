@@ -8,6 +8,7 @@ import { createApi, type ApiDeps } from "../../src/host/apiImpl.js";
 import {
   awaitHostSolutionChoice,
   currentHost,
+  hostChoice,
   hostProjects,
   hostSolution,
   hostSolutionChoice,
@@ -373,6 +374,19 @@ describe("closeSolution", () => {
     const api = createApi(server.deps);
     await api.closeSolution();
     assert.deepEqual(server.calls, []);
+  });
+
+  it("is the answer a first load waits for from a host that opens the workspace, also with nothing set", async () => {
+    setHostSolution(undefined);
+    const api = createApi(fakeServer({ phase: "running" }).deps);
+    const registration = api.registerHost({ opensWorkspace: true });
+    try {
+      const waiting = hostChoice(10_000);
+      await api.closeSolution();
+      assert.equal(await waiting, "told");
+    } finally {
+      registration.dispose();
+    }
   });
 
   it("settles at once while the server is off, and keeps nothing for its start", async () => {
