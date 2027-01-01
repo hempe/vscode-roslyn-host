@@ -16,7 +16,7 @@ interface StatusRow {
 
 const PHASE_LABEL: Record<ServerPhase, string> = {
   disabled: "Disabled",
-  msExtConflict: "Off — Microsoft C# extension active",
+  msExtConflict: "Off — another C# extension is active",
   downloading: "Downloading server…",
   starting: "Starting…",
   running: "Running",

@@ -23,12 +23,15 @@ export function shouldRegisterFallbackFormatter(phase: ServerPhase): boolean {
  * Why formatting is unavailable, or `undefined` when the user should not be bothered. Transient
  * phases stay silent: a no-op save beats an error toast during the one-time ~60 MB download.
  */
-export function fallbackMessage(phase: ServerPhase): string | undefined {
+export function fallbackMessage(
+  phase: ServerPhase,
+  conflict: { id: string; name: string } = { id: "ms-dotnettools.csharp", name: "Microsoft C# extension" },
+): string | undefined {
   switch (phase) {
     case "msExtConflict":
       return (
         "C# formatting is unavailable because the bundled language server stays off while the " +
-        "Microsoft C# extension (ms-dotnettools.csharp) is installed. Disable that extension to " +
+        `${conflict.name} (${conflict.id}) is installed. Disable that extension to ` +
         `format with ${PRODUCT_NAME}, or set it as your formatter instead.`
       );
     case "disabled":

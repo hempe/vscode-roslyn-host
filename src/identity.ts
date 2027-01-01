@@ -58,4 +58,5 @@ export const CLAIMS_DEFAULT_FORMATTER = true;
 /** Extensions that bring their own C# language server: while one is enabled, ours stays off. */
 export const CONFLICTING_EXTENSIONS: readonly { id: string; name: string }[] = [
   { id: "ms-dotnettools.csharp", name: "Microsoft C# extension" },
+  { id: "muhammad-sammy.csharp", name: "C# extension (Open VSX)" },
 ];

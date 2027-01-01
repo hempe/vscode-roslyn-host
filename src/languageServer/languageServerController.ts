@@ -31,6 +31,8 @@ import { localServerKind, RazorLaunch } from "./roslynServer.js";
 import { HtmlDocumentManager } from "./razor/htmlDocumentManager.js";
 import { registerRazorEndpoints } from "./razor/razorEndpoints.js";
 import { ServerStateStore } from "./serverState.js";
+import { Conflict, conflictDetail, findConflict } from "./conflicts.js";
+import { whileRunning } from "./whileRunning.js";
 import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
 /**
@@ -44,7 +46,6 @@ type RazorResolution =
   | { kind: "unavailable"; detail: string }
   | { kind: "loaded"; launch: RazorLaunch; version: string };
 
-const MS_EXTENSION_ID = "ms-dotnettools.csharp";
 const CONTEXT_RUNNING = CONTEXT_KEYS.running;
 const CONTEXT_MS_CONFLICT = CONTEXT_KEYS.conflict;
 const MS_CONFLICT_NOTIFIED_KEY = "languageServer.msConflictNotified";
@@ -72,9 +73,10 @@ export class LanguageServerController {
     private readonly state: ServerStateStore,
     private readonly output: vscode.LogOutputChannel,
   ) {
-    // Global commands the server's CodeLens/completions/code-actions invoke — registered once for the
-    // extension's life. They resolve the current client lazily since it is recreated on every restart.
-    this.context.subscriptions.push(registerServerCommands(() => this.client, this.output));
+    // Global commands the server's CodeLens/completions/code-actions invoke. Registered only while the
+    // server runs: the C# extensions register the same ids, and the second registration throws. They
+    // resolve the current client lazily since it is recreated on every restart.
+    this.context.subscriptions.push(whileRunning(state, () => registerServerCommands(() => this.client, this.output)));
     this.context.subscriptions.push(this.watchNewComponents());
     this.restoreCheck = new RestoreCheck({ state, output, restartServer: () => this.restart() });
   }
@@ -154,14 +156,11 @@ export class LanguageServerController {
       return;
     }
 
-    if (vscode.extensions.getExtension(MS_EXTENSION_ID)) {
-      this.state.set({
-        phase: "msExtConflict",
-        detail:
-          "The Microsoft C# extension is installed; the bundled server stays off to avoid running two language servers.",
-      });
+    const conflict = findConflict((id) => vscode.extensions.getExtension(id) !== undefined);
+    if (conflict) {
+      this.state.set({ phase: "msExtConflict", conflictWith: conflict, detail: conflictDetail(conflict) });
       await this.setRunningContext(false);
-      await this.notifyMsConflictOnce();
+      await this.notifyMsConflictOnce(conflict);
       return;
     }
 
@@ -460,14 +459,14 @@ export class LanguageServerController {
     );
   }
 
-  private async notifyMsConflictOnce(): Promise<void> {
+  private async notifyMsConflictOnce(conflict: Conflict): Promise<void> {
     if (this.context.globalState.get<boolean>(MS_CONFLICT_NOTIFIED_KEY)) {
       return;
     }
     await this.context.globalState.update(MS_CONFLICT_NOTIFIED_KEY, true);
     void vscode.window.showInformationMessage(
-      `${PRODUCT_NAME} detected the Microsoft C# extension, so its bundled language server ` +
-        "stays off to avoid conflicts. Disable the Microsoft C# extension to use the bundled server.",
+      `${PRODUCT_NAME} detected the ${conflict.name}, so its bundled language server ` +
+        `stays off to avoid conflicts. Disable the ${conflict.name} to use the bundled server.`,
     );
   }
 

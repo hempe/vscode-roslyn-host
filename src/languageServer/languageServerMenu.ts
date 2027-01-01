@@ -16,7 +16,7 @@ const SEPARATOR: MenuAction = { label: "", kind: vscode.QuickPickItemKind.Separa
 
 const PHASE_SUMMARY: Record<ServerPhase, string> = {
   disabled: "Disabled",
-  msExtConflict: "Off — Microsoft C# extension active",
+  msExtConflict: "Off — another C# extension is active",
   downloading: "Downloading…",
   starting: "Starting…",
   running: "Running",

@@ -8,7 +8,7 @@ import { Rid } from "./rid.js";
 
 export type ServerPhase =
   | "disabled" // turned off via setting
-  | "msExtConflict" // ms-dotnettools.csharp present → we intentionally stay off
+  | "msExtConflict" // another extension with its own C# server is enabled (`conflictWith`) → we stay off
   | "downloading" // fetching/extracting the server package
   | "starting" // launching the server process / LSP handshake
   | "running" // server is up
@@ -30,6 +30,8 @@ export interface ServerStatus {
   projects?: string[];
   /** Current activity text, e.g. "Restoring…" / "Initializing projects…". */
   activity?: string;
+  /** In the msExtConflict phase: the extension that runs its own C# language server. */
+  conflictWith?: { id: string; name: string };
   /** Extra detail or an error message for the failed/conflict phases. */
   detail?: string;
   /**

@@ -13,9 +13,9 @@ import { FORMATTER_LANGUAGES } from "./formatterContribution.js";
 import { getActiveSolution } from "../solutionExplorer/activeSolution/activeSolution.js";
 import { onDidChangeBuildConfiguration } from "../solutionExplorer/buildConfiguration/buildConfigurationState.js";
 import { fallbackMessage, shouldRegisterFallbackFormatter } from "./formattingFallback.js";
+import { conflictChanged, findConflict } from "./conflicts.js";
 import { COMMANDS, LANGUAGE_SERVER_SECTION, STATUS_VIEW } from "../identity.js";
 
-const MS_EXTENSION_ID = "ms-dotnettools.csharp";
 
 export function activateLanguageServer(context: vscode.ExtensionContext): { controller: LanguageServerController; state: ServerStateStore } {
   const state = new ServerStateStore();
@@ -29,7 +29,8 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
   const statusBar = new LanguageServerStatusBar(state);
 
   let settingsNeedingRestart = restartSettings();
-  let msExtPresent = Boolean(vscode.extensions.getExtension(MS_EXTENSION_ID));
+  const currentConflict = () => findConflict((id) => vscode.extensions.getExtension(id) !== undefined);
+  let conflict = currentConflict();
 
   context.subscriptions.push(
     state,
@@ -90,11 +91,12 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
         void controller.restart();
       }
     }) },
-    // Re-evaluate only when the Microsoft C# extension appears/disappears, to avoid needless restarts.
+    // Re-evaluate only when a C# extension with its own server appears/disappears, to avoid needless
+    // restarts.
     vscode.extensions.onDidChange(() => {
-      const present = Boolean(vscode.extensions.getExtension(MS_EXTENSION_ID));
-      if (present !== msExtPresent) {
-        msExtPresent = present;
+      const next = currentConflict();
+      if (conflictChanged(conflict, next)) {
+        conflict = next;
         void controller.restart();
       }
     }),
@@ -134,7 +136,7 @@ function registerFallbackFormatter(state: ServerStateStore, subscriptions: vscod
   let explained = false;
 
   const provideEdits = (): vscode.TextEdit[] => {
-    const message = fallbackMessage(state.status.phase);
+    const message = fallbackMessage(state.status.phase, state.status.conflictWith);
     if (message && !explained) {
       explained = true;
       void vscode.window.showWarningMessage(message, "Show Server Status").then((choice) => {

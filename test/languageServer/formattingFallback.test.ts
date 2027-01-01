@@ -49,3 +49,11 @@ describe("fallbackMessage", () => {
     assert.equal(fallbackMessage("running"), undefined);
   });
 });
+
+describe("fallbackMessage with another C# extension", () => {
+  it("names the extension that runs its own server", () => {
+    const message = fallbackMessage("msExtConflict", { id: "muhammad-sammy.csharp", name: "C# extension (Open VSX)" });
+    assert.ok(message);
+    assert.match(message, /muhammad-sammy\.csharp/);
+  });
+});
