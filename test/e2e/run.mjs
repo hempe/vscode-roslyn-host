@@ -35,7 +35,7 @@ if (process.platform === "linux" && (!process.env.DISPLAY || /^:0(\.0)?$/.test(p
 }
 delete process.env.WAYLAND_DISPLAY;
 
-const work = process.env.CSLS_WORK ?? mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "csls-e2e-"));
+const work = process.env.CSLS_WORK ? path.resolve(process.env.CSLS_WORK) : mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "csls-e2e-"));
 mkdirSync(work, { recursive: true });
 const cache = process.env.CSLS_CACHE ?? path.join(path.dirname(work), "cache");
 mkdirSync(cache, { recursive: true });
