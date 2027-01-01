@@ -18,4 +18,6 @@
 - The debugger's output channel is "C# Language Server: Debugger".
 - Windows: open files belong to their projects again (diagnostics, completion from other files, project contexts): file URIs reach the server as `file:///c:/…`, not `file:///c%3A/…`.
 - Windows: `openProjects` settles when the server reports the paths with a lower-case drive letter.
+- The debugger is SharpDbg where a .NET 11 runtime is installed, netcoredbg otherwise: the setting `csharpLanguageServer.debug.debugger` (`auto`, `sharpdbg`, `netcoredbg`). SharpDbg brings `[DebuggerDisplay]`, `[DebuggerTypeProxy]`, `Nullable<T>` members and LINQ in Watch, Set Next Statement and `console: integratedTerminal`. It is built by this repository from a pinned upstream commit with our fixes (reproducibly), downloaded on the first session and checked against its SHA-512; `debug.sharpDbgPath` runs your own build. API: `debuggerStatus.name`.
+- `npm run test:dap`: the debugger checklist over DAP against both debuggers, on .NET 10 and 11 programs.
 - Debug type `csharpLanguageServer.blazorwasm` (API `blazorWasmDebugType`): Blazor WebAssembly apps, standalone or in a Blazor Web App, debugged in the browser through VS Code's JavaScript debugger and the debugging proxy from nuget.org (pinned per .NET major, .NET 8 to 11). No C# extension needed.

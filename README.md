@@ -1,9 +1,9 @@
 # <display name>
 
-The C# language server (Roslyn) and the .NET debugger (netcoredbg) for VS Code and other editors that use Open VSX, as one small extension that other extensions can depend on.
+The C# language server (Roslyn) and a .NET debugger (SharpDbg, or netcoredbg) for VS Code and other editors that use Open VSX, as one small extension that other extensions can depend on.
 
 - **Language server:** IntelliSense, diagnostics, navigation, refactorings and formatting for C#, and Razor (`.razor`, `.cshtml`) in the same server.
-- **Debugger:** netcoredbg, downloaded on first use.
+- **Debugger:** SharpDbg, with netcoredbg as the fallback, downloaded on first use. See "The debugger" below.
 - **Shared:** an extension that builds on it asks this one for the server instead of starting its own, so only one server runs.
 
 The code comes from [C# Solution Explorer](https://github.com/Jomblebee/csharp-solution-explorer) by jomblebee (MIT, copyright jomblebee), extracted with its history. Our changes to his files are small and listed in [UPSTREAM-PATCHES.md](UPSTREAM-PATCHES.md), so they can go back to him.
@@ -39,6 +39,50 @@ Besides IntelliSense, diagnostics and the rest, a few things you set or run:
   another. Other extensions can run the command with a file and `{ projectName, tfm }`, as with
   Microsoft's `csharp.changeProjectContext`.
 - **Rerun Source Generators.** Runs every source generator again and updates the generated files.
+
+## The debugger
+
+The debug type `csharpLanguageServer.dotnet` runs .NET programs under one of two debuggers. The
+setting `csharpLanguageServer.debug.debugger` chooses, from the next debug session on:
+
+- **`auto`** (the default): SharpDbg where a .NET 11 runtime or newer is installed, netcoredbg
+  otherwise. When SharpDbg cannot be downloaded (offline, proxy), that session gets netcoredbg; the
+  output channel "C# Language Server: Debugger" says which one runs and why.
+- **`sharpdbg`**: [SharpDbg](https://github.com/MattParkerDev/SharpDbg) (MIT, Matt Parker), a
+  debugger written in C#. It runs on .NET 11 or newer; the programs it debugs can be older (tested with .NET 10 and 11).
+- **`netcoredbg`**: [netcoredbg](https://github.com/Samsung/netcoredbg) (MIT, Samsung). It needs no
+  .NET runtime of its own. This extension adds logpoints, hit counts and readable collections
+  around it.
+
+What differs, from the DAP suite in [test/dap](test/dap) (same results on .NET 10 and 11 programs):
+
+| | SharpDbg | netcoredbg |
+| --- | --- | --- |
+| Breakpoints (`.cs`, `.cshtml`, `.razor`), conditions, hit counts, logpoints, function breakpoints | yes | yes (hit counts and logpoints by this extension) |
+| Stepping, also over `await`; attach; exceptions with their message | yes | yes |
+| `maybe.Value` of a `Nullable<T>` in Watch | yes | no |
+| `[DebuggerDisplay]`, `[DebuggerTypeProxy]` | yes | no |
+| Lambdas, LINQ, `$"..."` in Watch | yes | no |
+| Set Next Statement | yes | no |
+| `"console": "integratedTerminal"` | yes | no (the program runs in the Debug Console) |
+| Exception filter "all" stops only in your code | yes | no (also once inside the framework at the start) |
+| Needs | a .NET 11+ runtime; one build for Windows, macOS and Linux (x64, arm64, musl) | a build for the platform (none for Intel Macs, Windows on ARM, musl) |
+
+**Where SharpDbg comes from.** Its author publishes no binaries besides a .NET tool on NuGet, so
+this repository builds it: [scripts/build-sharpdbg.ts](scripts/build-sharpdbg.ts) takes a pinned
+upstream commit, applies our fixes from [scripts/sharpdbg/patches](scripts/sharpdbg/patches) (each
+one is offered upstream, see [UPSTREAM-PATCHES.md](UPSTREAM-PATCHES.md)), restores its packages
+checked against the SHA-512 in [lock files](scripts/sharpdbg/locks), and publishes it
+framework-dependent. That one archive (8 MB) runs on every platform, because the native piece
+(`dbgshim`) of each is inside it. The workflow [sharpdbg.yml](.github/workflows/sharpdbg.yml)
+attaches it to a release `sharpdbg-<version>` of this repository; the extension downloads it on the
+first debug session and checks its pinned SHA-512, like every other download. The build is
+reproducible: with the same .NET SDK (11.0.101) anyone gets the same bytes
+(`npx tsx scripts/build-sharpdbg.ts --check-pin`).
+
+Why not the others: a self-contained build per platform needs no runtime but is 43 MB per platform;
+the NuGet tool carries none of our fixes. Microsoft's `vsdbg` may only be used with Microsoft's own
+editors. `csharpLanguageServer.debug.sharpDbgPath` runs a SharpDbg you built yourself.
 
 ## Debugging Blazor WebAssembly
 
@@ -109,11 +153,11 @@ All ids are in its own namespace, `csharpLanguageServer`:
 | What | Id |
 | --- | --- |
 | Server settings | `csharpLanguageServer.server.*` (for example `csharpLanguageServer.server.enabled`) |
-| Debugger settings | `csharpLanguageServer.debug.*` (`version`, `debuggerPath`, `logging`) |
+| Debugger settings | `csharpLanguageServer.debug.*` (`debugger`, `sharpDbgPath`, and netcoredbg's `version` and `debuggerPath`, `logging`) |
 | Commands | `csharpLanguageServer.restart`, `.start`, `.stop`, `.showMenu`, `.showLogs`, `.openCacheFolder`, `.clearCache`, `.rerunSourceGenerators`, `.changeProjectContext`, `csharpLanguageServer.debug.clearCache` |
 | Project context status item | `csharpLanguageServer.projectContext` |
 | Status view (Explorer) | `csharpLanguageServer.status` |
-| Debug type | `csharpLanguageServer.dotnet` (netcoredbg today; the type names no debugger, so another can take its place) |
+| Debug type | `csharpLanguageServer.dotnet` (SharpDbg or netcoredbg, see "The debugger"; the type names neither) |
 | Blazor WebAssembly debug type | `csharpLanguageServer.blazorwasm` |
 | Protocol trace setting | `csharpLanguageServer.server.trace.server` |
 
@@ -161,7 +205,7 @@ Debugging:
 
 - `debugType`: the type to launch (`program`, `args`, `cwd`, `env`, `stopAtEntry`) or attach (`processId`) with. The caller builds the program first. `program` is not required in `launch.json` (a dependent's provider may fill it in); a launch without one when it starts fails with a message saying so.
 - `blazorWasmDebugType`: the type for Blazor WebAssembly apps (`project`, see "Debugging Blazor WebAssembly").
-- `debuggerStatus`, `onDidChangeDebuggerStatus`, `acquireDebugger()`: the debugger's state, and its download ahead of F5. Its log is the output channel "C# Language Server: Debugger".
+- `debuggerStatus`, `onDidChangeDebuggerStatus`, `acquireDebugger()`: the debugger's state (`name` says which one), and its download ahead of F5. Its log is the output channel "C# Language Server: Debugger".
 
 Moving from a bundled server:
 
@@ -264,6 +308,7 @@ What the API does not cover yet:
 
 - `npm test`: the unit tests (`node --test`), no VS Code needed.
 - `npm run test:integration`: the checks in a real VS Code (`test/e2e`). See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+- `npm run test:dap`: the debugger checklist over the Debug Adapter Protocol, against SharpDbg and netcoredbg, on .NET 10 and 11 programs ([test/dap](test/dap/README.md)).
 
 ## License
 

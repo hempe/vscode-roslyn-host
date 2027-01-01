@@ -56,8 +56,10 @@ export type DebuggerPhase = "idle" | "disabled" | "unsupportedPlatform" | "downl
 /** The debugger's state (`api.debuggerStatus`). */
 export interface DebuggerStatus {
   phase: DebuggerPhase;
+  /** Which debugger: "sharpdbg" or "netcoredbg" (the setting `csharpLanguageServer.debug.debugger` chooses). */
+  name?: string;
   version?: string;
-  /** The runtime identifier the debugger was downloaded for. */
+  /** The runtime identifier the debugger was downloaded for (netcoredbg; SharpDbg's build runs everywhere). */
   rid?: string;
   /** Short progress text. */
   activity?: string;

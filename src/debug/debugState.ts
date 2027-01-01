@@ -13,6 +13,8 @@ export type DebuggerPhase =
 
 export interface DebuggerStatus {
   phase: DebuggerPhase;
+  /** Which debugger ("netcoredbg", "sharpdbg"); absent: netcoredbg. */
+  name?: string;
   version?: string;
   rid?: DebugRid;
   /** Short progress text, e.g. "Building CSharpSolutionExplorer.Sample.App". */

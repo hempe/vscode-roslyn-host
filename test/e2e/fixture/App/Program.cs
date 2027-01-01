@@ -6,6 +6,11 @@ public static class Program
     {
         var greeting = Greeter.Greet("world");
         System.Console.WriteLine(greeting); // BREAKPOINT
+        var count = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            count += i; // HIT
+        }
         return 0;
     }
 }

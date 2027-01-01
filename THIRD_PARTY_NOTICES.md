@@ -106,6 +106,39 @@ actions invoke (`roslyn.client.peekReferences`, `nestedCodeAction`, `fixAllCodeA
 
 (Same MIT license text as above.)
 
+## Built by this repository, downloaded on first use
+
+### SharpDbg — the debugger (`src/debug/sharpDbg*.ts`, `scripts/build-sharpdbg.ts`)
+
+[SharpDbg](https://github.com/MattParkerDev/SharpDbg), a .NET debugger written in C#, is built by
+`.github/workflows/sharpdbg.yml` from a pinned commit with the patches in `scripts/sharpdbg/patches`
+and attached to a release of this repository (`sharpdbg-<version>`). The extension downloads that
+archive on the first debug session and checks its SHA-512. It is not in the `.vsix`. The archive
+carries SharpDbg's `LICENSE.txt`, its `THIRD-PARTY-NOTICES.txt` and a `BUILD.txt` naming the commit
+and the patches.
+
+- License: MIT
+- Copyright (c) 2026 Matthew Parker
+
+The NuGet packages inside the archive (versions in `scripts/sharpdbg/locks`), all MIT:
+
+| Package | Copyright |
+| --- | --- |
+| `ICorDebugSharp` | Matthew Parker |
+| `MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler` (Roslyn's expression compiler, repackaged by Matthew Parker) | .NET Foundation and Contributors |
+| `Microsoft.CodeAnalysis`, `Microsoft.CodeAnalysis.CSharp`, `Microsoft.DiaSymReader` | Microsoft Corporation |
+| `Microsoft.Diagnostics.NETCore.Client`, `Microsoft.Diagnostics.DbgShim` (the native `dbgshim` of each platform, under `runtimes/`) | Microsoft Corporation |
+| `ICSharpCode.Decompiler` | AlphaSierraPapa (ILSpy contributors) |
+| `Ardalis.GuardClauses` | 2017 Steve Smith |
+| `NeoSmart.AsyncLock` | NeoSmart Technologies |
+| `ZLinq` | Cysharp, Inc. |
+
+SharpDbg's own notices name one more: the Debug Adapter Protocol's JSON schema
+(`SharpDbg.DapProtocol`), Copyright (c) Microsoft Corporation, MIT (code) and CC BY 4.0
+(documentation).
+
+(Same MIT license text as above.)
+
 <!-- BEGIN GENERATED npm NOTICES -->
 
 ## Bundled npm dependencies

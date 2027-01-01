@@ -79,6 +79,27 @@ the stand-ins under `src/solutionExplorer/` (his real versions live in his repos
 | --- | --- | --- |
 | 33aecc5 | Fix: file URIs to the server write a Windows drive letter's colon as `:` (`file:///c:/…`); `c%3A` made System.Uri read a folder, so every open document was a miscellaneous file (no semantic diagnostics, no completion from other files, no project contexts). The handshake's solution/project URIs and the Razor locations use the same conversion | `src/languageServer/protocolUri.ts`, `src/languageServer/roslynClient.ts`, `src/languageServer/razor/razorEndpoints.ts` |
 
+## Branch `sharpdbg` (SharpDbg as the debugger)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| d2c3dca | Seam: the proxy takes the adapter's features (`AdapterFeatures`: emulated logpoints and hit counts, readable values, the start-failure message; netcoredbg's by default), the descriptor factory another engine (`DebugEngine`) | `src/debug/netcoredbgProxy.ts`, `src/debug/netcoredbgAdapter.ts` |
+| b6c5242 | Seam: `AdapterFeatures.configurationDoneFailureIsSlowStart`: only netcoredbg's failing `configurationDone` means "slower than five seconds"; another adapter's message is shown as it is (the program left behind is ended either way) | `src/debug/netcoredbgProxy.ts` |
+| 5c4d8bf | Seam: `DebuggerStatus.name` | `src/debug/debugState.ts` |
+| d163c36 | Fix: SharpDbg's placeholder `<No Name>` gets the Linux thread name like netcoredbg's `<No name>` | `src/debug/threadNames.ts` |
+
+Not his: `src/debug/sharpDbg*.ts`, `debuggerChoice.ts`, `debuggerSwitch.ts`, the wiring in
+`src/extension.ts`, `scripts/build-sharpdbg.ts`, `test/dap/`.
+
+### SharpDbg (MattParkerDev/SharpDbg): the patches our build applies
+
+`scripts/sharpdbg/patches`, applied in name order on `SHARPDBG_COMMIT`. **Not posted**; each goes
+up as a pull request with its test, once it is ready.
+
+| Patch | What | Proof |
+| --- | --- | --- |
+| `0001-Find-the-runInTerminal-debuggee-by-a-startup-diagnos.patch` | `console: integratedTerminal` in VS Code: VS Code answers `runInTerminal` with only the shell's process id (microsoft/vscode#61640), so SharpDbg refused the launch and the program waited in the terminal, suspended. The debugger now gives the program a diagnostic port of its own (`DOTNET_DiagnosticPorts=<port>,connect,suspend`), the runtime names its process there, and the debugger attaches and resumes it. From the SharpDbg probe (agent `sharpdbg`, 2027-01-01) | its test `LaunchTests.IntegratedTerminal_ClientReportsOnlyTheShellProcessId_StopsAtEntry`; here the DAP check "runInTerminal (integratedTerminal)" (VS Code's answer) and the e2e step "F5 in the integrated terminal stops at a breakpoint (sharpdbg)" |
+
 ## Problems in tools under us (not posted)
 
 Found while working here. Nothing is posted anywhere; each needs a fix and proof before it goes up.

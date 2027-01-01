@@ -32,3 +32,21 @@ Values not decided yet are left as visible placeholders. `npm run check:placehol
 | `README.md` | `<marketplace link>`, `<open vsx link>` | The store pages, once the extension is published (for the first release: the links it will have). |
 
 A new placeholder is written as angle brackets around two or more words (`<like this>`) in a shipped file, and added to this table.
+
+## SharpDbg
+
+The extension downloads SharpDbg from the release `sharpdbg-<version>` of this repository
+(`src/debug/sharpDbgPackage.ts`). A new `SHARPDBG_VERSION` needs that release before the extension
+release that pins it:
+
+1. Build it with Microsoft's .NET SDK 11.0.101 (`npx tsx scripts/build-sharpdbg.ts`) and put the
+   printed SHA-512 and size into `src/debug/sharpDbgPins.ts`; merge that into `main`.
+2. Actions > SharpDbg > Run workflow on `main`, with `publish` ticked. It builds the archive again,
+   fails unless it has exactly the pinned bytes, and creates the pre-release `sharpdbg-<version>`
+   with it. An existing release is never replaced.
+3. `npx tsx scripts/update-download-pins.ts --sharpdbg-only` checks the published asset against
+   GitHub's digest and writes the same pin again (no change expected).
+
+Until step 2, the `own` e2e scenario's SharpDbg steps need `CSLS_SHARPDBG_ARCHIVE` (AGENTS.md), and
+`auto` falls back to netcoredbg for users (the download fails).
+

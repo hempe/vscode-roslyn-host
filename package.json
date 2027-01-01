@@ -1,7 +1,7 @@
 {
   "name": "csharp-language-server",
   "displayName": "<display name>",
-  "description": "DRAFT, not published. The Roslyn language server and the netcoredbg debugger from jomblebee's C# Solution Explorer as a small extension other extensions can depend on. Stays off while another C# extension runs its own server.",
+  "description": "DRAFT, not published. The Roslyn language server from jomblebee's C# Solution Explorer and a .NET debugger (SharpDbg or netcoredbg), as a small extension other extensions can depend on. Stays off while another C# extension runs its own server.",
   "version": "0.1.0",
   "publisher": "placeholder",
   "license": "MIT",
@@ -273,20 +273,40 @@
             "default": true,
             "description": "Provide Razor (.razor / .cshtml) language features by cohosting — the Razor service (bundled inside the C# language server package) is loaded into the same process, with no second server. Roslyn handles the C# parts and VS Code's built-in HTML service the HTML parts. The bundled 5.10 server has built-in Razor support, so this works out of the box; an older server set via a version/serverPath override falls back to syntax highlighting only. Has no effect when the C# language server itself is off."
           },
+          "csharpLanguageServer.debug.debugger": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "sharpdbg",
+              "netcoredbg"
+            ],
+            "enumDescriptions": [
+              "SharpDbg where a .NET 11 runtime or newer is installed; netcoredbg otherwise, and when SharpDbg cannot be downloaded.",
+              "SharpDbg (github.com/MattParkerDev/SharpDbg): hit counts, logpoints, [DebuggerDisplay] and [DebuggerTypeProxy], lambdas and LINQ in Watch, Set Next Statement. Needs a .NET 11 runtime or newer.",
+              "netcoredbg (github.com/Samsung/netcoredbg): needs no .NET runtime of its own; this extension adds logpoints and hit counts around it."
+            ],
+            "default": "auto",
+            "description": "Which debugger runs .NET programs for the debug type csharpLanguageServer.dotnet. Applies from the next debug session."
+          },
+          "csharpLanguageServer.debug.sharpDbgPath": {
+            "type": "string",
+            "default": "",
+            "description": "Path to a SharpDbg you built (SharpDbg.Cli.dll, or the folder containing it), used instead of downloading this extension's build."
+          },
           "csharpLanguageServer.debug.version": {
             "type": "string",
             "default": "",
-            "description": "netcoredbg release tag to download, as listed on github.com/Samsung/netcoredbg/releases. Leave empty to use the version this extension pins, or an older one on Linux systems whose glibc is too old for it."
+            "description": "netcoredbg only: the release tag to download, as listed on github.com/Samsung/netcoredbg/releases. Leave empty to use the version this extension pins, or an older one on Linux systems whose glibc is too old for it."
           },
           "csharpLanguageServer.debug.debuggerPath": {
             "type": "string",
             "default": "",
-            "description": "Path to a locally built netcoredbg executable (or the folder containing it), used instead of downloading one. Required on platforms with no published build: Intel macOS, Windows on ARM, and musl-based Linux such as Alpine."
+            "description": "netcoredbg only: path to a locally built netcoredbg executable (or the folder containing it), used instead of downloading one. Required on platforms with no published build: Intel macOS, Windows on ARM, and musl-based Linux such as Alpine."
           },
           "csharpLanguageServer.debug.logging": {
             "type": "boolean",
             "default": false,
-            "description": "Write a netcoredbg trace log next to the debug adapter. Only useful when diagnosing debugger problems."
+            "description": "Write the debugger's own log: netcoredbg's next to its executable, SharpDbg's into this extension's log folder (Developer: Open Extension Logs Folder). Only useful when diagnosing debugger problems."
           }
         }
       }
@@ -518,6 +538,7 @@
     "lint": "oxlint src test --deny-warnings",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "test:integration": "node test/e2e/run.mjs",
+    "test:dap": "node --import tsx --require ./test/dap/support/register.cjs --test --test-concurrency=1 test/dap/debuggers.dap.ts",
     "notices": "node scripts/generate-third-party-notices.mjs",
     "notices:check": "node scripts/generate-third-party-notices.mjs --check",
     "vscode:prepublish": "npm run build",

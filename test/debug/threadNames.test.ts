@@ -15,6 +15,10 @@ describe("describeThread", () => {
     assert.equal(describeThread({ id: 100, name: "Main Thread" }, proc({ 100: "dotnet" })), "Main Thread");
   });
 
+  it("replaces SharpDbg's '<No Name>' too", () => {
+    assert.equal(describeThread({ id: 7, name: "<No Name>" }, proc({ 7: ".NET TP Worker" })), ".NET TP Worker (7)");
+  });
+
   it("replaces '<No name>' with the OS thread name and its id", () => {
     assert.equal(describeThread({ id: 228568, name: "<No name>" }, proc({ 228568: ".NET Finalizer" })), ".NET Finalizer (228568)");
   });

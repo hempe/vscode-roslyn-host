@@ -24,13 +24,24 @@ His files keep their paths and names, so fixes can go back to him as patches:
 - Don't redesign his code for taste.
 - Our files say `Ours` in their first comment: `src/api.ts`, `src/extension.ts`, `src/host/`, the
   stand-ins under `src/solutionExplorer/`, `src/debug/debuggers.ts`, `src/debug/netcoredbgDebugger.ts`,
-  `test/manifest.test.ts`, `test/host/`, `test/api-consumer/`, `test/e2e/`.
+  the SharpDbg files (`src/debug/sharpDbg*.ts`, `debuggerChoice.ts`, `debuggerSwitch.ts`,
+  `scripts/build-sharpdbg.ts`, `scripts/sharpdbg/`), `test/manifest.test.ts`, `test/host/`,
+  `test/api-consumer/`, `test/e2e/`, `test/dap/`.
+- SharpDbg is upstream too (MattParkerDev/SharpDbg): a fix to it is a patch in
+  `scripts/sharpdbg/patches` (bump `p<n>` in `SHARPDBG_VERSION`), listed in UPSTREAM-PATCHES.md, and
+  offered to him with its test.
 - The ids this extension shows VS Code live in `src/identity.ts`; `test/manifest.test.ts` compares
   them with package.json.
 - Never rewrite history, and never touch the `main` branch or the `extracted-*` tags: they are the
   pure extraction, which his later work is merged into.
 
 ## Running the tests
+
+The debugger checklist over DAP (`npm run test:dap`, no VS Code; test/dap/README.md):
+
+```bash
+CSLS_DAP_DOTNET_NET11_0=<Microsoft's .NET 11> npm run test:dap   # both debuggers, net10.0 and net11.0
+```
 
 ```bash
 npm ci
@@ -60,6 +71,9 @@ CSLS_DISPLAY=:86 test/e2e/run.sh         # Linux on this machine: starts an Xvfb
 - Each scenario gets its own profile, extensions folder, HOME, NuGet folder and fixture copy under
   `CSLS_WORK`. The downloaded server and debugger are kept in `CSLS_CACHE` for the next run.
 - `run.sh` starts its own Xvfb display and refuses a taken one; `run.mjs` refuses `DISPLAY=:0`.
+- `own` runs F5 with each debugger (`CSLS_DEBUGGERS`, default `sharpdbg,netcoredbg`). Until the
+  release of the pinned SharpDbg build exists, give it the local build:
+  `CSLS_SHARPDBG_ARCHIVE=artifacts/sharpdbg-<version>.zip` (from `scripts/build-sharpdbg.ts`).
 - Results: one line per step, and `$CSLS_WORK/summary.json`. A failed scenario also prints the end
   of this extension's logs (its output channels, the server's log); all logs stay under
   `$CSLS_WORK/<scenario>/user-data/logs`, and CI keeps them as the artifact `e2e-logs-<os>`.
