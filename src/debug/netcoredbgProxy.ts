@@ -64,6 +64,12 @@ export interface AdapterFeatures {
   emulateLogpointsAndHitCounts: boolean;
   /** Requests for values answered here, with readable collections and dates (values/readableValues.ts). */
   readableValues: boolean;
+  /**
+   * A failing `configurationDone` of a launch means the program did not start within the adapter's
+   * five seconds (netcoredbg): it is started once more. Otherwise the adapter's own message is shown.
+   * Either way the program it left behind is ended.
+   */
+  configurationDoneFailureIsSlowStart: boolean;
   /** What to tell the user when the adapter ended before it answered anything. */
   startFailureMessage(reason: string, platform: NodeJS.Platform): string;
 }
@@ -71,6 +77,7 @@ export interface AdapterFeatures {
 export const NETCOREDBG_FEATURES: AdapterFeatures = {
   emulateLogpointsAndHitCounts: true,
   readableValues: true,
+  configurationDoneFailureIsSlowStart: true,
   startFailureMessage,
 };
 
@@ -453,7 +460,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
     if (this.stopped) {
       return;
     }
-    if (programs.length === 0) {
+    if (programs.length === 0 || !this.features.configurationDoneFailureIsSlowStart) {
       this.emitter.fire(response);
     } else if (this.onSlowStart) {
       this.output.appendLine("The program needed more than 5 seconds to start; starting it once more.");
