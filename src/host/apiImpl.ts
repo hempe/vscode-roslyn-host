@@ -45,6 +45,8 @@ export interface ApiDeps {
   loadMode(): string;
   fileExists(file: string): boolean;
   debugType: string;
+  /** How paths compare (default: this machine's). */
+  platform?: NodeJS.Platform;
 }
 
 /** Phases in which the server stays as it is until someone starts it (or the conflict goes away). */
@@ -54,6 +56,7 @@ const isSettled = (status: ServerStatus) => isOff(status) || status.phase === "r
 
 export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
   const { state } = deps;
+  const same = (a: string | undefined, b: string) => a !== undefined && samePath(a, b, deps.platform ?? process.platform);
 
   const running = (): Client => {
     const client = deps.client();
@@ -127,7 +130,7 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       if (hostSolution() !== file) {
         setHostSolution(file);
       }
-      await settle((status) => status.solution === file);
+      await settle((status) => same(status.solution, file));
     },
 
     async openProjects(projectFiles) {
@@ -140,8 +143,12 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       }
       requireMode(["auto", "projects"], "loose projects");
       setHostProjects(files);
-      const wanted = [...new Set(files)].sort();
-      await settle((status) => status.solution === undefined && sameList([...new Set(status.projects ?? [])].sort(), wanted));
+      await settle(
+        (status) =>
+          status.solution === undefined &&
+          files.every((file) => status.projects?.some((loaded) => same(loaded, file))) &&
+          (status.projects ?? []).every((loaded) => files.some((file) => same(loaded, file))),
+      );
     },
 
     async awaitSolutionChoice(candidates) {
@@ -231,8 +238,17 @@ function describeLoaded(status: ServerStatus): string {
   return "nothing (it waits for a solution to be chosen)";
 }
 
-function sameList(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((x, i) => x === b[i]);
+/**
+ * Whether two absolute paths name the same file. On Windows the case does not count: the server's
+ * paths come through VS Code's Uri.fsPath, which writes the drive letter in lower case ("c:\\ws"
+ * for "C:\\ws"), and NTFS ignores case anyway. Elsewhere they compare as they are.
+ */
+export function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+  if (platform !== "win32") {
+    return a === b;
+  }
+  const norm = (p: string) => path.win32.normalize(p).toLowerCase();
+  return norm(a) === norm(b);
 }
 
 function copy(status: ServerStatus): ServerStatus {

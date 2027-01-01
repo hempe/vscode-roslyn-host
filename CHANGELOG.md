@@ -9,3 +9,5 @@
 - Change Project Context… and a status item for files of multi-targeted projects.
 - Rerun Source Generators.
 - No .NET 10 runtime: Install .NET Runtime puts one into the extension's storage, for the server only.
+- Windows: open files belong to their projects again (diagnostics, completion from other files, project contexts): file URIs reach the server as `file:///c:/…`, not `file:///c%3A/…`.
+- Windows: `openProjects` settles when the server reports the paths with a lower-case drive letter.
