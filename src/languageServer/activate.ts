@@ -4,7 +4,7 @@
 // installed/removed.
 
 import * as vscode from "vscode";
-import { ControllerExtras, LanguageServerController } from "./languageServerController.js";
+import { ControllerExtras, LanguageServerController, runsOwnServer } from "./languageServerController.js";
 import { showLanguageServerMenu } from "./languageServerMenu.js";
 import { LanguageServerStatusBar, LanguageServerStatusView } from "./languageServerStatusView.js";
 import { ServerStateStore } from "./serverState.js";
@@ -32,7 +32,7 @@ export function activateLanguageServer(
   const statusBar = new LanguageServerStatusBar(state);
 
   let settingsNeedingRestart = restartSettings();
-  const currentConflict = () => findConflict((id) => vscode.extensions.getExtension(id) !== undefined);
+  const currentConflict = () => findConflict(runsOwnServer);
   let conflict = currentConflict();
 
   context.subscriptions.push(
