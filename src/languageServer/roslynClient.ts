@@ -112,7 +112,7 @@ export function createLanguageClient(
       // Roslyn pulls its options via workspace/configuration using editorconfig-style section names.
       // serverConfiguration.ts answers the ones we have settings for; null keeps the server's default.
       workspace: {
-        configuration: (params) => params.items.map((item) => resolveServerOption(item.section, readSetting)),
+        configuration: (params) => params.items.map((item) => resolveServerOption(item.section, readSetting, readExplicit)),
       },
       provideInlayHints: async (document, range, token, next) => {
         const hints = await next(document, range, token);
@@ -121,7 +121,7 @@ export function createLanguageClient(
         }
         // VS Code's kinds are LSP's: Type 1, Parameter 2.
         return hints?.filter((hint) =>
-          keepRazorInlayHint(hint.kind, document.lineAt(hint.position.line).text, hint.position.character, readSetting),
+          keepRazorInlayHint(hint.kind, document.lineAt(hint.position.line).text, hint.position.character, readSetting, readExplicit),
         );
       },
       // Information as Hint, as Microsoft's client does by default (see diagnosticPresentation.ts).
@@ -156,6 +156,12 @@ export function createLanguageClient(
 
 const readSetting = <T>(key: string, fallback: T): T =>
   vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION).get<T>(key, fallback);
+
+/** A setting's value where someone set it (folder, workspace or user), else undefined. */
+const readExplicit = (fullKey: string): unknown => {
+  const found = vscode.workspace.getConfiguration().inspect(fullKey);
+  return found?.workspaceFolderValue ?? found?.workspaceValue ?? found?.globalValue;
+};
 
 /**
  * Applies `reportInformationAsHint` to one diagnostic report, in place. A change of the setting

@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { LIVE_SETTINGS, keepRazorInlayHint, resolveServerOption, type ReadSetting } from "../../src/languageServer/serverConfiguration.js";
+import {
+  INLAY_HINT_SETTINGS,
+  LIVE_SETTINGS,
+  keepRazorInlayHint,
+  resolveServerOption,
+  type ReadSetting,
+} from "../../src/languageServer/serverConfiguration.js";
 import { LANGUAGE_SERVER_SECTION } from "../../src/identity.js";
 
 const settings =
@@ -97,4 +103,92 @@ test("library navigation and sorting usings are on by default", () => {
   assert.equal(ask("navigation.dotnet_navigate_to_source_link_and_embedded_sources"), true);
   assert.equal(ask("csharp|formatting.dotnet_organize_imports_on_format"), true);
   assert.equal(ask("csharp|formatting.dotnet_organize_imports_on_format", { "formatting.sortUsings": false }), false);
+});
+
+// The server's inlay hint options, one setting each (as Microsoft's C# extension has), over the two
+// summary settings. A setting counts only when someone set it; Microsoft's names are read too.
+
+const explicit = (values: Record<string, unknown>) => (key: string) => values[key];
+const ours = (name: string) => `${LANGUAGE_SERVER_SECTION}.inlayHints.${name}`;
+const fine = (option: string, set: Record<string, unknown>, values?: Record<string, unknown>) =>
+  resolveServerOption(`csharp|inlay_hints.${option}`, settings(values), explicit(set));
+
+test("every inlay hint option of the server has a setting of ours, named like Microsoft's", () => {
+  const serverOptions = [
+    "dotnet_enable_inlay_hints_for_parameters",
+    "dotnet_enable_inlay_hints_for_literal_parameters",
+    "dotnet_enable_inlay_hints_for_indexer_parameters",
+    "dotnet_enable_inlay_hints_for_object_creation_parameters",
+    "dotnet_enable_inlay_hints_for_other_parameters",
+    "dotnet_suppress_inlay_hints_for_parameters_that_differ_only_by_suffix",
+    "dotnet_suppress_inlay_hints_for_parameters_that_match_method_intent",
+    "dotnet_suppress_inlay_hints_for_parameters_that_match_argument_name",
+    "csharp_enable_inlay_hints_for_types",
+    "csharp_enable_inlay_hints_for_implicit_variable_types",
+    "csharp_enable_inlay_hints_for_lambda_parameter_types",
+    "csharp_enable_inlay_hints_for_implicit_object_creation",
+    "csharp_enable_inlay_hints_for_collection_expressions",
+  ];
+  assert.deepEqual(INLAY_HINT_SETTINGS.map((s) => s.option).sort(), [...serverOptions].sort());
+  for (const setting of INLAY_HINT_SETTINGS) {
+    if (setting.microsoft) {
+      assert.equal(setting.key, `inlayHints.${setting.microsoft.split(".").at(-1)}`, setting.option);
+    }
+  }
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8")) as {
+    contributes: { configuration: { properties: Record<string, { type?: string; default?: unknown; markdownDescription?: string }> }[] };
+  };
+  const props = Object.assign({}, ...manifest.contributes.configuration.map((c) => c.properties)) as Record<string, { type?: string; default?: unknown; markdownDescription?: string }>;
+  for (const setting of INLAY_HINT_SETTINGS) {
+    const prop = props[`${LANGUAGE_SERVER_SECTION}.${setting.key}`];
+    assert.ok(prop, setting.key);
+    assert.equal(prop.type, "boolean", setting.key);
+    // No default: unset means "follow the summary setting" (or Microsoft's).
+    assert.equal(prop.default, undefined, setting.key);
+    assert.ok(prop.markdownDescription?.length, setting.key);
+  }
+});
+
+test("a setting of ours wins over the summary settings", () => {
+  assert.equal(fine("dotnet_enable_inlay_hints_for_other_parameters", { [ours("enableInlayHintsForOtherParameters")]: true }), true);
+  assert.equal(fine("dotnet_enable_inlay_hints_for_literal_parameters", { [ours("enableInlayHintsForLiteralParameters")]: false }), false);
+  assert.equal(
+    fine("csharp_enable_inlay_hints_for_types", { [ours("enableInlayHintsForTypes")]: true }, { "inlayHints.types": "none" }),
+    true,
+  );
+});
+
+test("Microsoft's setting of the same option counts when ours is not set", () => {
+  assert.equal(fine("dotnet_enable_inlay_hints_for_other_parameters", { "dotnet.inlayHints.enableInlayHintsForOtherParameters": true }), true);
+  assert.equal(fine("csharp_enable_inlay_hints_for_lambda_parameter_types", { "csharp.inlayHints.enableInlayHintsForLambdaParameterTypes": true }), true);
+  assert.equal(
+    fine(
+      "dotnet_enable_inlay_hints_for_other_parameters",
+      { "dotnet.inlayHints.enableInlayHintsForOtherParameters": true, [ours("enableInlayHintsForOtherParameters")]: false },
+    ),
+    false,
+  );
+});
+
+test("the suppress options go to the server when set, else it keeps its own default", () => {
+  const option = "dotnet_suppress_inlay_hints_for_parameters_that_match_argument_name";
+  assert.equal(fine(option, {}), null);
+  assert.equal(fine(option, { [ours("suppressInlayHintsForParametersThatMatchArgumentName")]: false }), false);
+  assert.equal(fine(option, { "dotnet.inlayHints.suppressInlayHintsForParametersThatMatchArgumentName": true }), true);
+});
+
+test("a value that is not true or false does not count", () => {
+  assert.equal(fine("dotnet_enable_inlay_hints_for_other_parameters", { [ours("enableInlayHintsForOtherParameters")]: "yes" }), false);
+});
+
+test("Razor follows the single settings too", () => {
+  const set = (values: Record<string, unknown>) => explicit(values);
+  const code = "list.Where(|t => t)";
+  const [before, after] = code.split("|");
+  assert.equal(keepRazorInlayHint(1, before + after, before.length, settings(), set({})), false);
+  assert.equal(keepRazorInlayHint(1, before + after, before.length, settings(), set({ [ours("enableInlayHintsForLambdaParameterTypes")]: true })), true);
+  const name = "F(|name)";
+  const [b2, a2] = name.split("|");
+  assert.equal(keepRazorInlayHint(2, b2 + a2, b2.length, settings(), set({ "dotnet.inlayHints.enableInlayHintsForOtherParameters": true })), true);
+  assert.equal(keepRazorInlayHint(2, "F(1)", 2, settings(), set({ [ours("enableInlayHintsForParameters")]: false })), false);
 });

@@ -17,6 +17,7 @@ import {
   DEBUGGER_TYPE,
   STATUS_VIEW,
 } from "../src/identity.js";
+import { INLAY_HINT_SETTINGS } from "../src/languageServer/serverConfiguration.js";
 
 const root = process.cwd();
 const text = readFileSync(path.join(root, "package.json"), "utf8");
@@ -45,7 +46,8 @@ describe("the extension's own identity", () => {
     const keys = manifest.contributes.configuration.flatMap((c) => Object.keys(c.properties)).sort();
     const server = [
       "enabled", "version", "serverPath", "logLevel", "loadMode", "restoreForeignProjects", "diagnosticsScope",
-      "reportInformationAsHint", "inlayHints.parameterNames", "inlayHints.types", "codeLens.references", "codeLens.tests",
+      "reportInformationAsHint", "inlayHints.parameterNames", "inlayHints.types", ...INLAY_HINT_SETTINGS.map((s) => s.key),
+      "codeLens.references", "codeLens.tests",
       "navigation.decompiledSources", "navigation.sourceLinkAndEmbeddedSources", "formatting.sortUsings", "razor.enabled",
     ].map((k) => `${LANGUAGE_SERVER_SECTION}.${k}`);
     const debug = ["version", "debuggerPath", "logging"].map((k) => `${DEBUG_SECTION}.${k}`);

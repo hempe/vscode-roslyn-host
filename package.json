@@ -190,6 +190,58 @@
             "default": "var",
             "markdownDescription": "Show inferred types in C# and Razor as inlay hints. `#editor.inlayHints.enabled#` `off` hides all inlay hints."
           },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForParameters": {
+            "type": "boolean",
+            "markdownDescription": "Show parameter names before arguments. Unset: on when `#csharpLanguageServer.server.inlayHints.parameterNames#` is not `none`. Microsoft's `dotnet.inlayHints.enableInlayHintsForParameters` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForLiteralParameters": {
+            "type": "boolean",
+            "markdownDescription": "Show parameter names for literal arguments (`true`, `null`, `3`, `\"text\"`). Unset: on when `#csharpLanguageServer.server.inlayHints.parameterNames#` is not `none`. Microsoft's `dotnet.inlayHints.enableInlayHintsForLiteralParameters` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForIndexerParameters": {
+            "type": "boolean",
+            "markdownDescription": "Show parameter names for indexer arguments (`list[index: 0]`). Unset: on when `#csharpLanguageServer.server.inlayHints.parameterNames#` is `all`. Microsoft's `dotnet.inlayHints.enableInlayHintsForIndexerParameters` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForObjectCreationParameters": {
+            "type": "boolean",
+            "markdownDescription": "Show parameter names for arguments of `new`. Unset: on when `#csharpLanguageServer.server.inlayHints.parameterNames#` is `all`. Microsoft's `dotnet.inlayHints.enableInlayHintsForObjectCreationParameters` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForOtherParameters": {
+            "type": "boolean",
+            "markdownDescription": "Show parameter names for all other arguments (variables, calls, lambdas). Unset: on when `#csharpLanguageServer.server.inlayHints.parameterNames#` is `all`. Microsoft's `dotnet.inlayHints.enableInlayHintsForOtherParameters` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.suppressInlayHintsForParametersThatDifferOnlyBySuffix": {
+            "type": "boolean",
+            "markdownDescription": "Leave out the names of parameters that differ only by a suffix (`arg1`, `arg2`). Unset: the server's default (on). Microsoft's `dotnet.inlayHints.suppressInlayHintsForParametersThatDifferOnlyBySuffix` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.suppressInlayHintsForParametersThatMatchMethodIntent": {
+            "type": "boolean",
+            "markdownDescription": "Leave out a parameter name the method name already says (`SetColor(color: …)`). Unset: the server's default (on). Microsoft's `dotnet.inlayHints.suppressInlayHintsForParametersThatMatchMethodIntent` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.suppressInlayHintsForParametersThatMatchArgumentName": {
+            "type": "boolean",
+            "markdownDescription": "Leave out a parameter name that is the argument's name. Unset: the server's default (on). Microsoft's `dotnet.inlayHints.suppressInlayHintsForParametersThatMatchArgumentName` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForTypes": {
+            "type": "boolean",
+            "markdownDescription": "Show inferred types at all (the switch for the four type settings below). Unset: on when `#csharpLanguageServer.server.inlayHints.types#` is not `none`. Microsoft's `csharp.inlayHints.enableInlayHintsForTypes` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForImplicitVariableTypes": {
+            "type": "boolean",
+            "markdownDescription": "Show the type behind `var`, also in `foreach`, `out var` and deconstructions. Unset: on when `#csharpLanguageServer.server.inlayHints.types#` is not `none`. Microsoft's `csharp.inlayHints.enableInlayHintsForImplicitVariableTypes` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForLambdaParameterTypes": {
+            "type": "boolean",
+            "markdownDescription": "Show the types of lambda parameters. Unset: on when `#csharpLanguageServer.server.inlayHints.types#` is `all`. Microsoft's `csharp.inlayHints.enableInlayHintsForLambdaParameterTypes` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForImplicitObjectCreation": {
+            "type": "boolean",
+            "markdownDescription": "Show the type of `new()`. Unset: on when `#csharpLanguageServer.server.inlayHints.types#` is `all`. Microsoft's `csharp.inlayHints.enableInlayHintsForImplicitObjectCreation` counts too when this one is not set."
+          },
+          "csharpLanguageServer.server.inlayHints.enableInlayHintsForCollectionExpressions": {
+            "type": "boolean",
+            "markdownDescription": "Show the type of collection expressions (`[1, 2]`). Unset: on when `#csharpLanguageServer.server.inlayHints.types#` is `all`."
+          },
           "csharpLanguageServer.server.codeLens.references": {
             "type": "boolean",
             "default": true,
