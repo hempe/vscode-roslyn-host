@@ -12,6 +12,9 @@ import { Rid } from "./rid.js";
  * supported RIDs on the Azure `msft_consumption` feed (see `ROSLYN_FEED_INDEX`). Overridable via the
  * `csharpSolutionExplorer.languageServer.version` setting.
  *
+ * After changing it, run `npx tsx scripts/update-download-pins.ts`: the download is checked against
+ * the SHA-512 pinned in `src/shared/downloadPins.ts`, and a unit test fails until the pin is there.
+ *
  * This is on the `5.15` line (pinned by vscode-csharp since 2026-12-16, dotnet/vscode-csharp#10051); since `5.10` Razor is a *built-in* feature of the server (dotnet/vscode-csharp
  * PR #9277): the Razor service ships inside this package and the server auto-loads it, so Razor cohosting
  * works out of the box (nuget.org tops out at `5.9`, before this landed — hence the feed switch). See

@@ -64,15 +64,14 @@ function activateDebugAdapter(context: vscode.ExtensionContext): void {
   const state = new DebuggerStateStore();
   const output = vscode.window.createOutputChannel("C# Debugger");
   const toRestart = new Map<string, vscode.DebugConfiguration>();
+  const factory = new NetcoredbgDescriptorFactory(context, state, output, (session, config) => {
+    toRestart.set(session.id, config);
+  });
   context.subscriptions.push(
     state,
     output,
-    vscode.debug.registerDebugAdapterDescriptorFactory(
-      DEBUG_TYPE,
-      new NetcoredbgDescriptorFactory(context, state, output, (session, config) => {
-        toRestart.set(session.id, config);
-      }),
-    ),
+    factory,
+    vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, factory),
     vscode.debug.onDidTerminateDebugSession((session) => {
       if (session.type !== DEBUG_TYPE) {
         return;

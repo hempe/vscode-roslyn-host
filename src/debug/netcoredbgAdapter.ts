@@ -8,7 +8,8 @@ import { detectRid } from "../languageServer/rid.js";
 import { ownsRestart } from "./debugConfig.js";
 import { DevServerAdapter, type DevServerCommand } from "./devServerAdapter.js";
 import { DebuggerStateStore } from "./debugState.js";
-import { ensureDebuggerDownloaded, pruneDebuggerCache } from "./netcoredbgDownloader.js";
+import type { Lease } from "../shared/cacheLease.js";
+import { ensureDebuggerDownloaded, leaseDebuggerVersion, pruneDebuggerCache } from "./netcoredbgDownloader.js";
 import {
   binaryRelPath,
   buildAdapterExecutable,
@@ -22,7 +23,10 @@ import { ExternalAttach, NetcoredbgProxyAdapter } from "./netcoredbgProxy.js";
 
 const CONFIG_SECTION = "csharpSolutionExplorer.debug";
 
-export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescriptorFactory {
+export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescriptorFactory, vscode.Disposable {
+  /** Keeps the cached debugger version this window uses out of other windows' pruning. */
+  private lease: Lease | undefined;
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly state: DebuggerStateStore,
@@ -75,8 +79,21 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
 
     const rid = requireDebugRid();
     const version = config.get<string>("version")?.trim() || this.versionForSystem(rid);
+    if (this.lease?.version !== version) {
+      const previous = this.lease;
+      this.lease = await leaseDebuggerVersion(this.context.globalStorageUri, version);
+      void previous?.release();
+    }
     this.state.set({ phase: "downloading", rid, version, activity: "Downloading debugger…" });
-    const resolved = await ensureDebuggerDownloaded(this.context.globalStorageUri, rid, version);
+    let resolved;
+    try {
+      resolved = await ensureDebuggerDownloaded(this.context.globalStorageUri, rid, version, (line) =>
+        this.output.appendLine(line),
+      );
+    } catch (err) {
+      this.state.set({ phase: "failed", rid, version, detail: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
     this.state.set({ phase: "ready", rid, version });
     void pruneDebuggerCache(this.context.globalStorageUri, version).then((removed) => {
       if (removed.length > 0) {
@@ -84,6 +101,11 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
       }
     });
     return resolved.binaryPath;
+  }
+
+  dispose(): void {
+    void this.lease?.release();
+    this.lease = undefined;
   }
 
   /** The release this system can run; says so in the output when it is not the pinned one. */

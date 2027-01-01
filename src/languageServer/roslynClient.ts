@@ -61,7 +61,7 @@ export function createLanguageClient(
   const launch = buildServerLaunch(server, logLevel, logDir, razor);
   // Roslyn's build host runs design-time builds, which start MSBuild worker nodes of their own —
   // same lifetime problem as our `dotnet build`, so the server inherits the same policy.
-  const env = buildServerEnv(msbuildEnv(), configuration);
+  const env = buildServerEnv(msbuildEnv(), configuration, server.runtimeEnv);
   const executable = { command: launch.command, args: launch.args, options: { env } };
   const serverOptions: ServerOptions = { run: executable, debug: executable };
   const documentSelector = [{ language: "csharp" }];
