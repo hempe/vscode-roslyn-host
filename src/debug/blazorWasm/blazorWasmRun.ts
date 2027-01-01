@@ -69,6 +69,9 @@ export interface BlazorWasmDeps {
 /** How long the app may take to listen (a standalone app is built by `dotnet run` first). */
 export const APP_START_TIMEOUT_MS = 180_000;
 
+/** How long Stop waits for the child sessions to end before it reports the run ended. */
+export const CHILD_STOP_TIMEOUT_MS = 5_000;
+
 export class BlazorWasmRun {
   private proxy: RunningProcess | undefined;
   private app: RunningProcess | undefined;
@@ -201,9 +204,11 @@ export class BlazorWasmRun {
     const server = this.server;
     this.browser = undefined;
     this.server = undefined;
-    await Promise.all([browser && this.deps.stopChild(browser), server && this.deps.stopChild(server)].map((p) => p?.catch(() => undefined)));
+    const children = [browser && this.deps.stopChild(browser), server && this.deps.stopChild(server)].map((p) => p?.catch(() => undefined));
+    // The processes go at once, whatever the child sessions do.
     this.app?.stop();
     this.proxy?.stop();
+    await Promise.race([Promise.all(children), new Promise((resolve) => setTimeout(resolve, CHILD_STOP_TIMEOUT_MS).unref?.())]);
     for (const listener of this.endListeners.splice(0)) {
       listener(reason);
     }

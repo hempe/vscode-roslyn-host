@@ -698,9 +698,23 @@ async function blazor(consumer: ConsumerExports, apps: BlazorApp[]): Promise<voi
         // VS Code stops the child sessions itself as well; a child's cancelled request can reject this.
         const stopError = await vscode.debug.stopDebugging(session).then(() => undefined, (err: unknown) => String(err));
         await withTimeout(ended, 30_000, "the Blazor session to end");
-        await waitFor("the app, the proxy and the browser to stop listening", 30_000, async () =>
-          !(await listens(appPort)) && !(await listens(proxyPort)) && !(await listens(devToolsPort)) ? true : undefined,
-        );
+        const open = async (): Promise<string[]> => {
+          const named: [string, number][] = [["app", appPort], ["proxy", proxyPort], ["browser", devToolsPort]];
+          const result: string[] = [];
+          for (const [what, port] of named) {
+            if (await listens(port)) {
+              result.push(`${what} ${port}`);
+            }
+          }
+          return result;
+        };
+        await waitFor("the app, the proxy and the browser to stop listening", 30_000, async () => {
+          const still = await open();
+          if (still.length > 0) {
+            throw new Error(`still listening: ${still.join(", ")}`);
+          }
+          return true;
+        });
         await waitFor("every debug session to end", 30_000, () => (vscode.debug.activeDebugSession ? undefined : true));
         return `ports ${appPort} (app), ${proxyPort} (proxy), ${devToolsPort} (browser) closed${stopError ? `; stopDebugging: ${stopError}` : ""}`;
       });

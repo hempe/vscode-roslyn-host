@@ -211,7 +211,9 @@ export class BlazorWasmAdapter implements vscode.DebugAdapter {
     try {
       const ok = await vscode.debug.startDebugging(this.session.workspaceFolder, config as vscode.DebugConfiguration, {
         parentSession: this.session,
-        lifecycleManagedByParent: true,
+        // Not managed by the parent: VS Code would send a Stop of the child to the parent, and the
+        // parent's own Stop of its children back to itself. A child ending ends the parent instead
+        // (BlazorWasmRun.childEnded).
         consoleMode: vscode.DebugConsoleMode.MergeWithParent,
       });
       return ok ? child : undefined;

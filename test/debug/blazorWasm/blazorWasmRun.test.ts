@@ -265,3 +265,17 @@ describe("BlazorWasmRun, hosted app or Web App", () => {
     assert.deepEqual(g.stoppedChildren, ["Blazor: browser"]);
   });
 });
+
+describe("BlazorWasmRun, Stop", () => {
+  it("stops the app and the proxy at once, and does not hang on a child session that never ends", async () => {
+    const f = fakes({}, { stopChild: () => new Promise<void>(() => undefined) });
+    const run = new BlazorWasmRun(config(), f.deps);
+    await run.start();
+    const stopping = run.stop();
+    assert.equal(f.apps[0].stopped, true);
+    assert.equal(f.proxy.stopped, true);
+    const started = Date.now();
+    await stopping;
+    assert.ok(Date.now() - started < 10_000);
+  });
+});
