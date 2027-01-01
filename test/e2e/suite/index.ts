@@ -336,6 +336,7 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     await withTimeout(consumer.acquireDebugger(), 5 * MIN, "acquireDebugger");
     assert(consumer.debuggerStatus().phase === "ready", `debugger: ${JSON.stringify(consumer.debuggerStatus())}`);
     const type = consumer.debugType();
+    assert(consumer.blazorWasmDebugType() === "csharpLanguageServer.blazorwasm", `blazorWasmDebugType: ${consumer.blazorWasmDebugType()}`);
     const text = (await vscode.workspace.openTextDocument(paths.program)).getText().split("\n");
     const line = text.findIndex((l) => l.includes("// BREAKPOINT"));
     const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(paths.program), new vscode.Position(line, 0)));

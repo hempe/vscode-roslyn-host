@@ -112,11 +112,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      # The language server needs a .NET SDK to load projects.
+      # The language server needs a .NET SDK to load projects; the Blazor checks make apps for .NET 10
+      # and 11 (the browser is the runner's Chrome).
       - if: steps.suite.outputs.present == 'true'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - if: steps.suite.outputs.present == 'true'
         run: npm ci

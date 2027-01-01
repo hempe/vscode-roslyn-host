@@ -198,6 +198,10 @@ async function runScenario(scenario) {
 function makeBlazorApps(workspace) {
   const frameworks = (process.env.CSLS_BLAZOR_FRAMEWORKS ?? "net10.0,net11.0").split(",").map((f) => f.trim()).filter(Boolean);
   const apps = [];
+  const sdks = execFileSync("dotnet", ["--list-sdks"], { encoding: "utf8" })
+    .split(/\r?\n/)
+    .map((line) => line.split(" ")[0])
+    .filter(Boolean);
   for (const framework of frameworks) {
     const major = framework.replace(/^net(\d+).*$/, "$1");
     for (const kind of ["standalone", "webapp"]) {
@@ -209,8 +213,15 @@ function makeBlazorApps(workspace) {
       apps.push({ name, framework, kind, project, client });
       if (existsSync(path.join(root, ".made"))) {continue;}
       rmSync(root, { recursive: true, force: true });
+      // An SDK of the app's own major makes it, with its templates (a newer SDK may not offer the
+      // framework, as Microsoft's SDK 11 does not offer net8.0), and builds it.
+      const sdk = sdks.filter((v) => v.split(".")[0] === major).pop();
+      mkdirSync(root, { recursive: true });
+      if (sdk) {
+        writeFileSync(path.join(root, "global.json"), JSON.stringify({ sdk: { version: sdk, rollForward: "latestFeature" } }, null, 2));
+      }
       const template = kind === "standalone" ? ["blazorwasm"] : ["blazor", "--interactivity", "WebAssembly"];
-      execFileSync("dotnet", ["new", ...template, "--framework", framework, "--name", name, "--output", root, "--no-restore"], { stdio: "inherit" });
+      execFileSync("dotnet", ["new", ...template, "--framework", framework, "--name", name, "--output", root, "--no-restore"], { stdio: "inherit", cwd: root });
       writeFileSync(path.join(client, "Greeter.cs"), BLAZOR_GREETER(clientNamespace));
       writeFileSync(path.join(client, "Pages", "Counter.razor"), BLAZOR_COUNTER(kind));
       execFileSync("dotnet", ["build", project, "-v", "q", "-nologo"], { stdio: "inherit" });

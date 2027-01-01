@@ -50,8 +50,13 @@ CSLS_DISPLAY=:86 test/e2e/run.sh         # Linux on this machine: starts an Xvfb
 - The `ms` and `fork` scenarios fetch Microsoft's C# extension from the Marketplace and the Open VSX
   one from Open VSX (no account). `CSLS_MS_EXTENSIONS` / `CSLS_FORK_EXTENSIONS` point at local copies
   instead.
-- Scenarios: `own` (no other C# extension), `ms` and `fork` (it stays off), `gone` (it comes back).
-  `CSLS_SCENARIOS=own` runs one.
+- Scenarios: `own` (no other C# extension), `ms` and `fork` (it stays off), `gone` (it comes back),
+  `blazor` (Blazor WebAssembly apps from the templates, debugged in a browser). `CSLS_SCENARIOS=own`
+  runs one.
+- `blazor` makes its apps for `CSLS_BLAZOR_FRAMEWORKS` (default `net10.0,net11.0`; an SDK of the
+  app's major is pinned when installed) and debugs in `CSLS_BROWSER` (a Chromium; unset: Chrome).
+  The distro's source-built .NET 11 runtime crashes netcoredbg: on such a machine put Microsoft's
+  .NET first on `PATH` (and `DOTNET_ROOT`).
 - Each scenario gets its own profile, extensions folder, HOME, NuGet folder and fixture copy under
   `CSLS_WORK`. The downloaded server and debugger are kept in `CSLS_CACHE` for the next run.
 - `run.sh` starts its own Xvfb display and refuses a taken one; `run.mjs` refuses `DISPLAY=:0`.
