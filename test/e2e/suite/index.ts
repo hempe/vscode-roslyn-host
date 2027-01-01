@@ -1,0 +1,396 @@
+// Runs inside a real VS Code (started by test/e2e/run.mjs through @vscode/test-electron). Drives the
+// API consumer extension (test/api-consumer) and checks what a user of either extension would see.
+// One scenario per VS Code start (CSLS_SCENARIO):
+//   own       no other C# extension: the server runs, C#/Razor diagnostics, completion, requests,
+//             code actions, formatting, F5 to a breakpoint, configuration and workspace switches
+//   conflict  a C# extension with its own server is installed (CSLS_CONFLICT_ID): ours stays off
+//   gone      the same profile after that extension was removed: ours runs again
+// Results go to CSLS_RESULTS as JSON; a failed step fails the run.
+
+import { writeFileSync } from "node:fs";
+import * as path from "node:path";
+import * as vscode from "vscode";
+import type { ConsumerExports } from "../../api-consumer/src/extension.js";
+
+const CONSUMER = "placeholder-test.csharp-language-server-api-consumer";
+const SERVER = "placeholder.csharp-language-server";
+const CLIENT_COMMANDS = [
+  "roslyn.client.nestedCodeAction",
+  "roslyn.client.fixAllCodeAction",
+  "roslyn.client.completionComplexEdit",
+  "roslyn.client.peekReferences",
+  "dotnet.test.run",
+];
+
+interface StepResult {
+  name: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
+  note?: string;
+}
+
+const results: StepResult[] = [];
+let aborted = false;
+
+async function step(name: string, run: () => Promise<string | void>, options: { critical?: boolean } = {}): Promise<void> {
+  if (aborted) {
+    results.push({ name, ok: false, ms: 0, error: "skipped: an earlier critical step failed" });
+    return;
+  }
+  const started = Date.now();
+  try {
+    const note = await run();
+    results.push({ name, ok: true, ms: Date.now() - started, ...(note ? { note } : {}) });
+  } catch (err) {
+    results.push({ name, ok: false, ms: Date.now() - started, error: err instanceof Error ? err.stack ?? err.message : String(err) });
+    if (options.critical) {
+      aborted = true;
+    }
+  }
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+/** Polls `probe` until it returns a value (not undefined) or the deadline passes. */
+async function waitFor<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined): Promise<T> {
+  const deadline = Date.now() + ms;
+  let last: unknown;
+  for (;;) {
+    try {
+      const value = await probe();
+      if (value !== undefined) {
+        return value;
+      }
+    } catch (err) {
+      last = err;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out after ${ms} ms waiting for ${what}${last ? ` (last error: ${String(last)})` : ""}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+function withTimeout<T>(promise: Thenable<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms: ${what}`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+const codeOf = (d: vscode.Diagnostic) => String(typeof d.code === "object" ? d.code.value : d.code);
+const MIN = 60_000;
+
+export async function run(): Promise<void> {
+  const scenario = process.env.CSLS_SCENARIO ?? "own";
+  const ws = process.env.CSLS_WORKSPACE!;
+  const paths = {
+    sln: path.join(ws, "Fixture.slnx"),
+    app: path.join(ws, "App", "App.csproj"),
+    web: path.join(ws, "Web", "Web.csproj"),
+    program: path.join(ws, "App", "Program.cs"),
+    razor: path.join(ws, "Web", "Components", "Counter.razor"),
+    dll: path.join(ws, "App", "bin", "Debug", "net10.0", "App.dll"),
+  };
+  let consumer!: ConsumerExports;
+
+  await step(
+    "the consumer extension activates and gets API version 1 from its dependency",
+    async () => {
+      const extension = vscode.extensions.getExtension<ConsumerExports>(CONSUMER);
+      assert(extension, `${CONSUMER} is not loaded`);
+      consumer = await extension.activate();
+      assert(consumer.apiVersion() === 1, "API version is not 1");
+      consumer.registerHost();
+    },
+    { critical: true },
+  );
+
+  if (scenario === "own") {
+    await own(consumer, paths);
+  } else if (scenario === "conflict") {
+    await conflict(consumer, paths, process.env.CSLS_CONFLICT_ID!);
+  } else if (scenario === "gone") {
+    await step("with the other C# extension gone, openSolution starts the server and loads the solution", async () => {
+      await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
+      const status = consumer.status();
+      assert(status.phase === "running" && status.solution === paths.sln, `status: ${JSON.stringify(status)}`);
+      assert(!status.conflictWith, "conflictWith is still set");
+    });
+  }
+
+  writeFileSync(process.env.CSLS_RESULTS!, JSON.stringify({ scenario, results }, null, 2));
+  const failed = results.filter((r) => !r.ok);
+  if (failed.length > 0) {
+    throw new Error(`${failed.length} step(s) failed: ${failed.map((f) => f.name).join("; ")}`);
+  }
+}
+
+type Paths = Record<"sln" | "app" | "web" | "program" | "razor" | "dll", string>;
+
+async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
+  await step(
+    "openSolution downloads and starts the server and loads the solution",
+    async () => {
+      await withTimeout(consumer.openSolution(paths.sln), 10 * MIN, "openSolution");
+      const status = consumer.status();
+      assert(status.phase === "running", `phase ${status.phase}: ${status.detail ?? ""}`);
+      assert(status.solution === paths.sln, `solution ${status.solution}`);
+      await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the projects to load");
+      return `server ${status.version}, razor ${JSON.stringify(consumer.status().razor)}`;
+    },
+    { critical: true },
+  );
+
+  await step("the client commands are registered while the server runs", async () => {
+    const commands = new Set(await vscode.commands.getCommands(true));
+    const missing = CLIENT_COMMANDS.filter((c) => !commands.has(c));
+    assert(missing.length === 0, `missing: ${missing.join(", ")}`);
+  });
+
+  await step("the host's restore hook restored the project that was never restored", async () => {
+    // run.mjs builds only App; Web is left unrestored, so the server asks for it.
+    const call = await waitFor("a restore of Web.csproj through the host", 2 * MIN, () =>
+      consumer.hostCalls.find((c) => c.startsWith("restore ") && c.includes("Web.csproj")),
+    );
+    return call;
+  });
+
+  const program = await vscode.workspace.openTextDocument(paths.program);
+  const greetingLine = program.getText().split("\n").findIndex((l) => l.includes("var greeting"));
+
+  await step("C# diagnostics arrive for an edit in Program.cs", async () => {
+    const editor = await vscode.window.showTextDocument(program);
+    await editor.edit((b) => b.insert(new vscode.Position(greetingLine, 0), '        int broken = "text";\n        int unused = 1;\n'));
+    const found = await waitFor("CS0029 in Program.cs", 3 * MIN, () =>
+      vscode.languages.getDiagnostics(program.uri).find((d) => codeOf(d) === "CS0029"),
+    );
+    return `${codeOf(found)} line ${found.range.start.line + 1}: ${found.message}`;
+  });
+
+  await step("completion lists Greeter's members after 'Greeter.'", async () => {
+    const line = program.lineAt(program.getText().split("\n").findIndex((l) => l.includes("Greeter.Greet(")));
+    const position = new vscode.Position(line.lineNumber, line.text.indexOf("Greeter.") + "Greeter.".length);
+    await waitFor("Greet in the completion list", 2 * MIN, async () => {
+      const list = await vscode.commands.executeCommand<vscode.CompletionList>("vscode.executeCompletionItemProvider", program.uri, position, ".");
+      return list.items.find((i) => (typeof i.label === "string" ? i.label : i.label.label) === "Greet");
+    });
+  });
+
+  await step("sendServerRequest: workspace/symbol finds Greeter", async () => {
+    const symbols = await waitFor("Greeter in workspace/symbol", 2 * MIN, async () => {
+      const result = (await consumer.sendServerRequest("workspace/symbol", { query: "Greeter" })) as { name: string; location: { uri: string } }[] | null;
+      return result?.some((s) => s.name === "Greeter") ? result : undefined;
+    });
+    return `${symbols.length} symbol(s)`;
+  });
+
+  await step("sendServerNotification reaches the server (it stays running)", async () => {
+    await consumer.sendServerNotification("workspace/didChangeConfiguration", { settings: {} });
+    assert(consumer.status().phase === "running", "server not running after the notification");
+  });
+
+  await step("applyCodeAction applies the server's 'Suppress in source' (as the Error List does)", async () => {
+    const unused = program.getText().split("\n").findIndex((l) => l.includes("int unused"));
+    const warning = await waitFor("CS0219 on the unused variable", 2 * MIN, () =>
+      vscode.languages.getDiagnostics(program.uri).find((d) => codeOf(d) === "CS0219" && d.range.start.line === unused),
+    );
+    const actions = await waitFor("a nested 'Suppress or configure issues' action", MIN, async () => {
+      const all = await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>(
+        "vscode.executeCodeActionProvider",
+        program.uri,
+        warning.range,
+      );
+      const nested = all
+        .map((a) => (typeof a.command === "object" ? a.command : (a as vscode.Command)))
+        .filter((c) => c?.command === "roslyn.client.nestedCodeAction")
+        .flatMap((c) => ((c.arguments?.[0] as { NestedCodeActions?: { title: string; data: { CodeActionPath?: string[] } }[] })?.NestedCodeActions ?? []));
+      return nested.length > 0 ? nested : undefined;
+    });
+    const inSource = actions.find((a) => (a.data.CodeActionPath ?? [a.title]).join(" ").includes("CS0219") && /in Source/i.test(a.title) && !/fix all/i.test(a.title));
+    assert(inSource, `no 'in Source' action among: ${actions.map((a) => (a.data.CodeActionPath ?? [a.title]).join(" > ")).join(" | ")}`);
+    const applied = await consumer.applyCodeAction(inSource);
+    assert(applied, "applyCodeAction returned false");
+    await waitFor("the #pragma in Program.cs", 30_000, () => (program.getText().includes("#pragma warning disable CS0219") ? true : undefined));
+  });
+
+  await step("it formats C# while its server runs, without being named the default formatter", async () => {
+    const formatter = vscode.workspace.getConfiguration("editor", { languageId: "csharp" }).get<string>("defaultFormatter");
+    assert(formatter !== SERVER, `editor.defaultFormatter for C# is ${formatter}`);
+    const returnLine = program.getText().split("\n").findIndex((l) => l.includes("return 0;"));
+    const editor = await vscode.window.showTextDocument(program);
+    await editor.edit((b) => b.insert(new vscode.Position(returnLine, 0), "      "));
+    const edits = await waitFor("formatting edits", MIN, async () => {
+      const result = await vscode.commands.executeCommand<vscode.TextEdit[]>("vscode.executeFormatDocumentProvider", program.uri, { tabSize: 4, insertSpaces: true });
+      return result && result.length > 0 ? result : undefined;
+    });
+    return `${edits.length} edit(s)`;
+  });
+
+  await step("Razor diagnostics arrive for an edit in a .razor file", async () => {
+    const razor = await vscode.workspace.openTextDocument(paths.razor);
+    const editor = await vscode.window.showTextDocument(razor);
+    const codeLine = razor.getText().split("\n").findIndex((l) => l.startsWith("@code"));
+    await editor.edit((b) => b.insert(new vscode.Position(codeLine + 1, 0), '    private int broken = "text";\n'));
+    const found = await waitFor("CS0029 in Counter.razor", 3 * MIN, () =>
+      vscode.languages.getDiagnostics(razor.uri).find((d) => codeOf(d) === "CS0029"),
+    );
+    return `${razor.languageId}: ${codeOf(found)} line ${found.range.start.line + 1}: ${found.message}`;
+  });
+
+  await step("the edited files are reverted", async () => {
+    for (const file of [paths.program, paths.razor]) {
+      await vscode.window.showTextDocument(vscode.Uri.file(file));
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    }
+  });
+
+  await step("F5 through the API's debug type stops at a breakpoint", async () => {
+    await withTimeout(consumer.acquireDebugger(), 5 * MIN, "acquireDebugger");
+    assert(consumer.debuggerStatus().phase === "ready", `debugger: ${JSON.stringify(consumer.debuggerStatus())}`);
+    const type = consumer.debugType();
+    const text = (await vscode.workspace.openTextDocument(paths.program)).getText().split("\n");
+    const line = text.findIndex((l) => l.includes("// BREAKPOINT"));
+    const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(paths.program), new vscode.Position(line, 0)));
+    vscode.debug.addBreakpoints([breakpoint]);
+    let stopped!: (body: { threadId: number; reason: string }) => void;
+    const stop = new Promise<{ threadId: number; reason: string }>((resolve) => (stopped = resolve));
+    const tracker = vscode.debug.registerDebugAdapterTrackerFactory(type, {
+      createDebugAdapterTracker: () => ({
+        onDidSendMessage: (m: { type: string; event?: string; body?: { threadId: number; reason: string } }) => {
+          if (m.type === "event" && m.event === "stopped" && m.body) {
+            stopped(m.body);
+          }
+        },
+      }),
+    });
+    try {
+      const folder = vscode.workspace.workspaceFolders?.[0];
+      const started = await vscode.debug.startDebugging(folder, {
+        type,
+        request: "launch",
+        name: "API F5",
+        program: paths.dll,
+        cwd: path.dirname(paths.app),
+      });
+      assert(started, "startDebugging returned false");
+      const body = await withTimeout(stop, 2 * MIN, "the stop at the breakpoint");
+      const session = vscode.debug.activeDebugSession;
+      assert(session, "no active debug session");
+      const trace = (await session.customRequest("stackTrace", { threadId: body.threadId, startFrame: 0, levels: 1 })) as {
+        stackFrames: { line: number; source?: { path?: string } }[];
+      };
+      const top = trace.stackFrames[0];
+      assert(top.line === line + 1 && top.source?.path?.endsWith("Program.cs"), `stopped at ${JSON.stringify(top)} (reason ${body.reason})`);
+      const ended = new Promise<void>((resolve) => {
+        const sub = vscode.debug.onDidTerminateDebugSession((s) => {
+          if (s.id === session.id) {
+            sub.dispose();
+            resolve();
+          }
+        });
+      });
+      await vscode.debug.stopDebugging(session);
+      await withTimeout(ended, 30_000, "the session to end");
+      return `reason ${body.reason}, line ${top.line}; debugger phases ${consumer.debuggerPhases.join(" > ")}`;
+    } finally {
+      tracker.dispose();
+      vscode.debug.removeBreakpoints([breakpoint]);
+    }
+  });
+
+  await step("setBuildConfiguration restarts the server with Release, and back with Debug", async () => {
+    const before = consumer.phases.length;
+    await withTimeout(consumer.setBuildConfiguration("Release"), 5 * MIN, "setBuildConfiguration Release");
+    const seen = consumer.phases.slice(before);
+    assert(seen.includes("restarting"), `no restart: ${seen.join(", ")}`);
+    assert(consumer.status().phase === "running", `phase ${consumer.status().phase}`);
+    await withTimeout(consumer.setBuildConfiguration("Debug"), 5 * MIN, "setBuildConfiguration Debug");
+    assert(consumer.status().phase === "running", `phase ${consumer.status().phase}`);
+  });
+
+  await step("openProjects loads loose projects instead of the solution", async () => {
+    await withTimeout(consumer.openProjects([paths.app]), 5 * MIN, "openProjects");
+    const status = consumer.status();
+    assert(status.solution === undefined && JSON.stringify(status.projects) === JSON.stringify([paths.app]), JSON.stringify(status));
+  });
+
+  await step("awaitSolutionChoice loads nothing until openSolution", async () => {
+    await withTimeout(consumer.awaitSolutionChoice([paths.sln]), 5 * MIN, "awaitSolutionChoice");
+    assert(consumer.status().awaitingSolution === true, JSON.stringify(consumer.status()));
+    await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
+    assert(consumer.status().solution === paths.sln, JSON.stringify(consumer.status()));
+  });
+
+  await step("the consumer called every member of the API", async () => {
+    const missing = consumer.members().filter((m) => !consumer.called().includes(m));
+    assert(missing.length === 0, `not called: ${missing.join(", ")}`);
+    return consumer.called().join(", ");
+  });
+}
+
+async function conflict(consumer: ConsumerExports, paths: Paths, conflictId: string): Promise<void> {
+  await step(
+    `it stays off while ${conflictId} is enabled, and says why`,
+    async () => {
+      const status = await consumer.waitForStatus((s) => s.phase === "msExtConflict", MIN, "the conflict phase");
+      assert(status.conflictWith?.id === conflictId, `conflictWith: ${JSON.stringify(status.conflictWith)}`);
+      assert(status.detail?.includes(conflictId) && /disabled or uninstalled/.test(status.detail), `detail: ${status.detail}`);
+      return status.detail;
+    },
+    { critical: true },
+  );
+
+  await step(`${conflictId} activates (no command clash with ours)`, async () => {
+    const other = vscode.extensions.getExtension(conflictId);
+    assert(other, `${conflictId} is not loaded`);
+    // Its activation registers roslyn.client.* and dotnet.test.run; it would throw had we taken them.
+    await vscode.workspace.openTextDocument(paths.program).then((d) => vscode.window.showTextDocument(d));
+    await withTimeout(other.activate(), 5 * MIN, `${conflictId} activation`);
+    assert(other.isActive, "not active");
+    const commands = new Set(await vscode.commands.getCommands(true));
+    const theirs = CLIENT_COMMANDS.filter((c) => commands.has(c));
+    assert(consumer.status().phase === "msExtConflict", `our phase: ${consumer.status().phase}`);
+    return `client commands present (theirs): ${theirs.join(", ") || "none yet"}`;
+  });
+
+  await step("the API answers while the server is off", async () => {
+    await withTimeout(consumer.openSolution(paths.sln), 10_000, "openSolution while off");
+    let message = "";
+    try {
+      await consumer.sendServerRequest("workspace/symbol", { query: "Greeter" });
+    } catch (err) {
+      message = String(err);
+    }
+    assert(new RegExp(`not running.*${conflictId.replace(".", "\\.")}`).test(message), `sendServerRequest: ${message || "resolved"}`);
+    let applyRejected = false;
+    await consumer.applyCodeAction({ title: "x", data: {} }).catch(() => (applyRejected = true));
+    assert(applyRejected, "applyCodeAction did not reject");
+  });
+
+  await step("it is not the default formatter", async () => {
+    const formatter = vscode.workspace.getConfiguration("editor", { languageId: "csharp" }).get<string>("defaultFormatter");
+    assert(formatter !== SERVER, `editor.defaultFormatter for C# is ${formatter}`);
+    return `editor.defaultFormatter: ${formatter ?? "(none)"}`;
+  });
+
+  await step("its debugger stays available under its own debug type", async () => {
+    await withTimeout(consumer.acquireDebugger(), 5 * MIN, "acquireDebugger");
+    assert(consumer.debuggerStatus().phase === "ready", JSON.stringify(consumer.debuggerStatus()));
+    return consumer.debugType();
+  });
+}
