@@ -72,6 +72,8 @@ export interface AdapterFeatures {
   configurationDoneFailureIsSlowStart: boolean;
   /** What to tell the user when the adapter ended before it answered anything. */
   startFailureMessage(reason: string, platform: NodeJS.Platform): string;
+  /** The arguments of a `launch` or `attach` request as the adapter gets them, e.g. with defaults from settings. */
+  launchArguments?(args: Record<string, unknown>): Record<string, unknown>;
 }
 
 export const NETCOREDBG_FEATURES: AdapterFeatures = {
@@ -216,7 +218,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
       this.restart(message as RestartRequest, this.onRestart);
       return;
     }
-    const rewritten = this.rewriteOutgoing(message);
+    const rewritten = this.rewriteOutgoing(this.withLaunchArguments(message));
     const outgoing = this.breakpoints ? this.breakpoints.outgoing(rewritten) : rewritten;
     const { seq, command, arguments: args } = outgoing as Request;
     if (command === "cancel" && this.openValues.has(args?.requestId as number)) {
@@ -334,6 +336,14 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
    * Also rewrites the disguised `launch` request into the real `attach` netcoredbg needs — see this
    * file's header comment.
    */
+  private withLaunchArguments(message: vscode.DebugProtocolMessage): vscode.DebugProtocolMessage {
+    const candidate = message as { type?: unknown; command?: unknown; arguments?: Record<string, unknown> };
+    if (!this.features.launchArguments || candidate.type !== "request" || (candidate.command !== "launch" && candidate.command !== "attach")) {
+      return message;
+    }
+    return { ...candidate, arguments: this.features.launchArguments(candidate.arguments ?? {}) } as vscode.DebugProtocolMessage;
+  }
+
   private rewriteOutgoing(message: vscode.DebugProtocolMessage): vscode.DebugProtocolMessage {
     if (!this.externalAttach) {
       return message;
