@@ -358,10 +358,17 @@ async function conflict(consumer: ConsumerExports, paths: Paths, conflictId: str
     await vscode.workspace.openTextDocument(paths.program).then((d) => vscode.window.showTextDocument(d));
     await withTimeout(other.activate(), 5 * MIN, `${conflictId} activation`);
     assert(other.isActive, "not active");
+    // Their server's client commands come once their server runs (seconds after activation). Give
+    // them the time, so a clash would show in the extension host log run.mjs scans afterwards.
+    const all = await waitFor("their roslyn.client commands", 3 * MIN, async () => {
+      const commands = new Set(await vscode.commands.getCommands(true));
+      const present = CLIENT_COMMANDS.filter((c) => commands.has(c));
+      return present.length === CLIENT_COMMANDS.length ? present : undefined;
+    }).catch((): string[] => []);
     const commands = new Set(await vscode.commands.getCommands(true));
     const theirs = CLIENT_COMMANDS.filter((c) => commands.has(c));
     assert(consumer.status().phase === "msExtConflict", `our phase: ${consumer.status().phase}`);
-    return `client commands present (theirs): ${theirs.join(", ") || "none yet"}`;
+    return `client commands present (theirs): ${theirs.join(", ") || "none"}${all.length === CLIENT_COMMANDS.length ? "" : " (not all within 3 min)"}`;
   });
 
   await step("the API answers while the server is off", async () => {
