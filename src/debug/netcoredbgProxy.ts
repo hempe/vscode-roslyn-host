@@ -42,6 +42,7 @@ import { isProcessAlive } from "./externalTerminal/attachPidFile.js";
 import { startFailureMessage } from "./netcoredbgPackage.js";
 import { CommReader, DapThread, nameThreads, readCommFromProc } from "./threadNames.js";
 import { ReadableValues } from "./values/readableValues.js";
+import { F5_CONSOLE_SETTING } from "../identity.js";
 
 /** Silent, automatic attempts before the first Retry/Abort prompt. */
 const CONFIGURATION_DONE_AUTO_RETRIES = 5;
@@ -52,8 +53,8 @@ const STOP_TIMEOUT_MS = 3_000;
 const STEPS = new Set<string | undefined>(["next", "stepIn", "stepOut"]);
 
 export const SLOW_START_MESSAGE =
-  "The program needed more than 5 seconds to start, and the debugger does not wait longer. Start it again, or set " +
-  "'csharpSolutionExplorer.debug.f5Console' to a terminal, where F5 waits longer.";
+  "The program needed more than 5 seconds to start, and the debugger does not wait longer. Start it again" +
+  (F5_CONSOLE_SETTING ? `, or set '${F5_CONSOLE_SETTING}' to a terminal, where F5 waits longer.` : ".");
 
 export interface ExternalAttach {
   processId: number;

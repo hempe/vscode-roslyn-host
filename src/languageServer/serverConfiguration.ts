@@ -2,7 +2,7 @@
 // asks with editorconfig-style names such as `csharp|inlay_hints.csharp_enable_inlay_hints_for_types`;
 // `null` leaves the server's own default. Free of `vscode` so it is unit-tested.
 
-/** Reads `csharpSolutionExplorer.languageServer.<key>`. */
+/** Reads `<LANGUAGE_SERVER_SECTION>.<key>` (identity.ts). */
 export type ReadSetting = <T>(key: string, fallback: T) => T;
 
 /**

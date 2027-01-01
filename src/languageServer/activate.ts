@@ -13,6 +13,7 @@ import { FORMATTER_LANGUAGES } from "./formatterContribution.js";
 import { getActiveSolution } from "../solutionExplorer/activeSolution/activeSolution.js";
 import { onDidChangeBuildConfiguration } from "../solutionExplorer/buildConfiguration/buildConfigurationState.js";
 import { fallbackMessage, shouldRegisterFallbackFormatter } from "./formattingFallback.js";
+import { COMMANDS, LANGUAGE_SERVER_SECTION, STATUS_VIEW } from "../identity.js";
 
 const MS_EXTENSION_ID = "ms-dotnettools.csharp";
 
@@ -34,40 +35,40 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
     state,
     { dispose: () => void controller.dispose() },
     statusBar,
-    vscode.window.registerTreeDataProvider("csharpSolutionExplorer.languageServerView", statusView),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.showMenu", () =>
+    vscode.window.registerTreeDataProvider(STATUS_VIEW, statusView),
+    vscode.commands.registerCommand(COMMANDS.showMenu, () =>
       showLanguageServerMenu(state),
     ),
     // Read-only view of the server status for the integration tests (hidden from the palette).
-    vscode.commands.registerCommand("csharpSolutionExplorer.internal.languageServerStatus", () => ({ ...state.status })),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.restart", () =>
+    vscode.commands.registerCommand(COMMANDS.status, () => ({ ...state.status })),
+    vscode.commands.registerCommand(COMMANDS.restart, () =>
       controller.restart(),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.stop", () =>
+    vscode.commands.registerCommand(COMMANDS.stop, () =>
       controller.stop(),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.start", () =>
+    vscode.commands.registerCommand(COMMANDS.start, () =>
       controller.start(),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.openSettings", () =>
+    vscode.commands.registerCommand(COMMANDS.openSettings, () =>
       vscode.commands.executeCommand(
         "workbench.action.openSettings",
-        "csharpSolutionExplorer.languageServer",
+        LANGUAGE_SERVER_SECTION,
       ),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.showLogs", () =>
+    vscode.commands.registerCommand(COMMANDS.showLogs, () =>
       controller.showLogs(),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.openCacheFolder", () =>
+    vscode.commands.registerCommand(COMMANDS.openCacheFolder, () =>
       openCacheFolder(context),
     ),
-    vscode.commands.registerCommand("csharpSolutionExplorer.languageServer.clearCache", () =>
+    vscode.commands.registerCommand(COMMANDS.clearCache, () =>
       clearCache(controller),
     ),
     // Restart when a language-server setting changes (enable/disable, version, path, log level). The
     // server reads some settings again by itself (LIVE_SETTINGS), so those need no restart.
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (!e.affectsConfiguration("csharpSolutionExplorer.languageServer")) {
+      if (!e.affectsConfiguration(LANGUAGE_SERVER_SECTION)) {
         return;
       }
       const previous = settingsNeedingRestart;
@@ -83,7 +84,7 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
     { dispose: getActiveSolution().onDidChange(() => {
       const status = state.status;
       const handshakeDone = status.solution !== undefined || status.projects !== undefined || status.awaitingSolution === true;
-      const mode = vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer").get<string>("loadMode", "auto");
+      const mode = vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION).get<string>("loadMode", "auto");
       const usesSolution = mode === "auto" || mode === "solution";
       if (handshakeDone && usesSolution && status.solution !== getActiveSolution().activeSolution) {
         void controller.restart();
@@ -107,7 +108,7 @@ export function activateLanguageServer(context: vscode.ExtensionContext): { cont
 
 /** The language-server settings whose change needs a restart, as one comparable string. */
 function restartSettings(): string {
-  const settings: Record<string, unknown> = { ...vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer") };
+  const settings: Record<string, unknown> = { ...vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION) };
   for (const key of LIVE_SETTINGS) {
     delete settings[key];
   }
@@ -138,7 +139,7 @@ function registerFallbackFormatter(state: ServerStateStore, subscriptions: vscod
       explained = true;
       void vscode.window.showWarningMessage(message, "Show Server Status").then((choice) => {
         if (choice) {
-          void vscode.commands.executeCommand("csharpSolutionExplorer.languageServerView.focus");
+          void vscode.commands.executeCommand(`${STATUS_VIEW}.focus`);
         }
       });
     }

@@ -10,6 +10,7 @@ import { restore } from "../solutionExplorer/dotnetCli.js";
 import { findWorkspaceProjects } from "../solutionExplorer/workspaceProjects.js";
 import { foreignRestoreChoice, restoreOrigin, type RestoreOrigin } from "./restoreOrigin.js";
 import type { ServerStateStore } from "./serverState.js";
+import { LANGUAGE_SERVER_SECTION } from "../identity.js";
 
 const SETTING = "restoreForeignProjects";
 
@@ -63,7 +64,7 @@ export class RestoreCheck {
 
   async run(): Promise<void> {
     const choice = foreignRestoreChoice(
-      vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer").get<unknown>(SETTING),
+      vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION).get<unknown>(SETTING),
     );
     if (choice === "never" || this.checking) {
       return;
@@ -131,7 +132,7 @@ export class RestoreCheck {
       );
       if (picked === alwaysLabel) {
         await vscode.workspace
-          .getConfiguration("csharpSolutionExplorer.languageServer")
+          .getConfiguration(LANGUAGE_SERVER_SECTION)
           .update(SETTING, "always", vscode.ConfigurationTarget.Global);
       } else if (picked !== restoreLabel) {
         return;

@@ -10,7 +10,7 @@ import { Rid } from "./rid.js";
  * so behaviour is reproducible and the moving feed can't break users. This is the exact build the
  * official `dotnet/vscode-csharp` extension pins (`defaults.roslyn`), confirmed available for all
  * supported RIDs on the Azure `msft_consumption` feed (see `ROSLYN_FEED_INDEX`). Overridable via the
- * `csharpSolutionExplorer.languageServer.version` setting.
+ * `version` setting of the language server (identity.ts).
  *
  * This is on the `5.15` line (pinned by vscode-csharp since 2026-12-16, dotnet/vscode-csharp#10051); since `5.10` Razor is a *built-in* feature of the server (dotnet/vscode-csharp
  * PR #9277): the Razor service ships inside this package and the server auto-loads it, so Razor cohosting

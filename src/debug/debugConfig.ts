@@ -5,9 +5,10 @@ import { ResolvedLaunchProfile } from "../solutionExplorer/parsers/launchSetting
 import { resolveWorkingDirectory } from "../solutionExplorer/parsers/launchSettingsReader.js";
 import type { DevServerCommand } from "./devServerAdapter.js";
 import { ProjectOutput } from "./projectOutput.js";
+import { NETCOREDBG_DEBUG_TYPE } from "../identity.js";
 
 /** The debug type we contribute. Not `coreclr`/`clr`/`dotnet` — those belong to the MS C# extension. */
-export const DEBUG_TYPE = "csharp-netcoredbg";
+export const DEBUG_TYPE = NETCOREDBG_DEBUG_TYPE;
 
 export interface NetcoredbgLaunchConfig {
   type: string;

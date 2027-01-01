@@ -3,6 +3,7 @@
 // no protocol implementation of our own. Pure: no `vscode`, no IO, so it stays unit-testable.
 
 import { Rid } from "../languageServer/rid.js";
+import { debugSetting } from "../identity.js";
 
 /**
  * Pinned release tag. Never resolve "latest": a new upstream release must not be able to change
@@ -53,7 +54,7 @@ export function debuggerVersionFor(rid: DebugRid, glibc: string | undefined): st
     throw new Error(
       `The .NET debugger needs glibc ${NETCOREDBG_OLDER_MIN_GLIBC} or newer, and this system has ${glibc}. ` +
         "Build netcoredbg on this system (github.com/Samsung/netcoredbg) and set " +
-        "'csharpSolutionExplorer.debug.debuggerPath'.",
+        `'${debugSetting("debuggerPath")}'.`,
     );
   }
   return NETCOREDBG_OLDER_GLIBC_VERSION;
@@ -71,7 +72,7 @@ export function startFailureMessage(reason: string, platform: NodeJS.Platform): 
       : "";
   return (
     `The .NET debugger could not start${line ? `: ${line.replace(/\.$/, "")}` : ""}.${linux} ` +
-    "You can build netcoredbg on this system and set 'csharpSolutionExplorer.debug.debuggerPath'. " +
+    `You can build netcoredbg on this system and set '${debugSetting("debuggerPath")}'. ` +
     "See the 'C# Debugger' output for details."
   );
 }

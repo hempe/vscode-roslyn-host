@@ -9,6 +9,7 @@ import { extractTarGz, extractZipPrefix } from "../shared/archive.js";
 import { DownloadUnreachableError, downloadFile, exists, makeReporter } from "../shared/httpDownload.js";
 import { clearVersionCache, pruneVersionCache } from "../shared/versionedCache.js";
 import { ARCHIVE_PREFIX, archiveKind, binaryRelPath, DebugRid, releaseAssetUrl } from "./netcoredbgPackage.js";
+import { debugSetting } from "../identity.js";
 
 export interface ResolvedDebugger {
   rid: DebugRid;
@@ -24,7 +25,7 @@ export class DebuggerUnreachableError extends Error {
   constructor(cause: unknown) {
     super(
       "Could not download the .NET debugger from GitHub. Check your internet connection or proxy, " +
-        "or set 'csharpSolutionExplorer.debug.debuggerPath' to a locally built netcoredbg.",
+        `or set '${debugSetting("debuggerPath")}' to a locally built netcoredbg.`,
     );
     this.name = "DebuggerUnreachableError";
     this.cause = cause;

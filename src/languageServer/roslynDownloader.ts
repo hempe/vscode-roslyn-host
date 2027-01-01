@@ -21,6 +21,7 @@ import {
   resolveBaseAddressFrom,
   serverEntry,
 } from "./roslynPackage.js";
+import { languageServerSetting } from "../identity.js";
 
 export interface ResolvedServer {
   rid: Rid;
@@ -38,7 +39,7 @@ export class FeedUnreachableError extends Error {
   constructor(cause: unknown) {
     super(
       "Could not reach the C# language server feed. Check your internet connection or proxy, " +
-        "or set 'csharpSolutionExplorer.languageServer.serverPath' to a locally installed server.",
+        `or set '${languageServerSetting("serverPath")}' to a locally installed server.`,
     );
     this.name = "FeedUnreachableError";
     this.cause = cause;

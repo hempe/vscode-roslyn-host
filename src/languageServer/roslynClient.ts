@@ -31,6 +31,7 @@ import { completionComplexEdit } from "./completionComplexEdit.js";
 import { SHOW_CSHARP_LOGS_COMMAND, toastSeverity, type RoslynToast } from "./roslynToast.js";
 import { editorConfigCutPathMessage, isLibrarySource, reportInformationAsHint } from "./diagnosticPresentation.js";
 import { keepRazorInlayHint, resolveServerOption } from "./serverConfiguration.js";
+import { COMMANDS, LANGUAGE_CLIENT_ID, LANGUAGE_SERVER_SECTION } from "../identity.js";
 
 /**
  * Builds the LSP client for the Roslyn server. When `razor` is supplied, the server is launched with
@@ -126,7 +127,7 @@ export function createLanguageClient(
     },
   };
   const client = new LanguageClient(
-    "csharpSolutionExplorer.languageServer",
+    LANGUAGE_CLIENT_ID,
     "C# Language Server",
     serverOptions,
     clientOptions,
@@ -137,7 +138,7 @@ export function createLanguageClient(
 }
 
 const readSetting = <T>(key: string, fallback: T): T =>
-  vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer").get<T>(key, fallback);
+  vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION).get<T>(key, fallback);
 
 /**
  * Applies `reportInformationAsHint` to one diagnostic report, in place. A change of the setting
@@ -148,7 +149,7 @@ function presentDiagnostics(report: vsdiag.DocumentDiagnosticReport | null | und
     return;
   }
   const asHint = vscode.workspace
-    .getConfiguration("csharpSolutionExplorer.languageServer")
+    .getConfiguration(LANGUAGE_SERVER_SECTION)
     .get<boolean>("reportInformationAsHint", true);
   if (asHint) {
     reportInformationAsHint(report.items);
@@ -206,7 +207,7 @@ export function registerServerCommands(
     ),
     // The Error List's Suppress: applies one sub-action of a nested group (picked by the caller) without
     // a QuickPick; true when an edit was applied.
-    vscode.commands.registerCommand("csharpSolutionExplorer.internal.applyNestedCodeAction", (action: NestedAction) =>
+    vscode.commands.registerCommand(COMMANDS.applyNestedCodeAction, (action: NestedAction) =>
       applyNestedCodeAction(getClient(), action, output),
     ),
     vscode.commands.registerCommand("roslyn.client.fixAllCodeAction", (data: unknown) =>
@@ -430,7 +431,7 @@ async function showRoslynToast(toast: RoslynToast, output: vscode.OutputChannel)
  * sent. Discovery is scoped to the mode so large repos don't glob for files a mode will never use.
  */
 export async function performHandshake(client: LanguageClient, state: ServerStateStore): Promise<void> {
-  const config = vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer");
+  const config = vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION);
   const mode = config.get<LoadMode>("loadMode", "auto");
 
   let solutionPath = "";

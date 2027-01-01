@@ -8,6 +8,7 @@
 // Pure on purpose (type-only import of ServerPhase): the registration itself lives in activate.ts.
 
 import type { ServerPhase } from "./serverState.js";
+import { languageServerSetting, PRODUCT_NAME } from "../identity.js";
 
 /**
  * Whether the stand-in formatter should be registered. Exactly the inverse of "the real client owns
@@ -28,12 +29,12 @@ export function fallbackMessage(phase: ServerPhase): string | undefined {
       return (
         "C# formatting is unavailable because the bundled language server stays off while the " +
         "Microsoft C# extension (ms-dotnettools.csharp) is installed. Disable that extension to " +
-        "format with C# Solution Explorer, or set it as your formatter instead."
+        `format with ${PRODUCT_NAME}, or set it as your formatter instead.`
       );
     case "disabled":
       return (
         "C# formatting is unavailable because the bundled language server is switched off. Enable " +
-        "it with the csharpSolutionExplorer.languageServer.enabled setting."
+        `it with the ${languageServerSetting("enabled")} setting.`
       );
     case "failed":
     case "stopped":

@@ -5,6 +5,7 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { ServerPhase, ServerStateStore, ServerStatus } from "./serverState.js";
+import { COMMANDS } from "../identity.js";
 
 interface StatusRow {
   label: string;
@@ -116,7 +117,7 @@ export class LanguageServerStatusBar {
 
   constructor(state: ServerStateStore) {
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
-    this.item.command = "csharpSolutionExplorer.languageServer.showMenu";
+    this.item.command = COMMANDS.showMenu;
     this.render(state.status);
     state.onDidChange((s) => this.render(s));
   }

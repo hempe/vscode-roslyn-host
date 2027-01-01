@@ -5,6 +5,7 @@
 
 import * as vscode from "vscode";
 import { ServerPhase, ServerStateStore, ServerStatus } from "./serverState.js";
+import { COMMANDS, STATUS_VIEW } from "../identity.js";
 
 interface MenuAction extends vscode.QuickPickItem {
   /** Command id to run on selection; separators/info rows omit it. */
@@ -81,11 +82,11 @@ function describe(s: ServerStatus): string {
   return parts.join(" · ");
 }
 
-const RESTART = "csharpSolutionExplorer.languageServer.restart";
-const STOP = "csharpSolutionExplorer.languageServer.stop";
-const START = "csharpSolutionExplorer.languageServer.start";
-const SHOW_LOGS = "csharpSolutionExplorer.languageServer.showLogs";
-const OPEN_CACHE = "csharpSolutionExplorer.languageServer.openCacheFolder";
-const CLEAR_CACHE = "csharpSolutionExplorer.languageServer.clearCache";
-const FOCUS_VIEW = "csharpSolutionExplorer.languageServerView.focus";
-const OPEN_SETTINGS = "csharpSolutionExplorer.languageServer.openSettings";
+const RESTART = COMMANDS.restart;
+const STOP = COMMANDS.stop;
+const START = COMMANDS.start;
+const SHOW_LOGS = COMMANDS.showLogs;
+const OPEN_CACHE = COMMANDS.openCacheFolder;
+const CLEAR_CACHE = COMMANDS.clearCache;
+const FOCUS_VIEW = `${STATUS_VIEW}.focus`;
+const OPEN_SETTINGS = COMMANDS.openSettings;

@@ -19,8 +19,9 @@ import {
   toDebugRid,
 } from "./netcoredbgPackage.js";
 import { ExternalAttach, NetcoredbgProxyAdapter } from "./netcoredbgProxy.js";
+import { DEBUG_SECTION, debugSetting } from "../identity.js";
 
-const CONFIG_SECTION = "csharpSolutionExplorer.debug";
+const CONFIG_SECTION = DEBUG_SECTION;
 
 export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescriptorFactory {
   constructor(
@@ -144,6 +145,6 @@ export function requireDebugRid(): DebugRid {
   throw new Error(
     `No netcoredbg build is published for ${process.platform}/${process.arch}${musl}. ` +
       "Build it from source (github.com/Samsung/netcoredbg) and set " +
-      "'csharpSolutionExplorer.debug.debuggerPath'.",
+      `'${debugSetting("debuggerPath")}'.`,
   );
 }

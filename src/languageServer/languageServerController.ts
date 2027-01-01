@@ -31,6 +31,7 @@ import { localServerKind, RazorLaunch } from "./roslynServer.js";
 import { HtmlDocumentManager } from "./razor/htmlDocumentManager.js";
 import { registerRazorEndpoints } from "./razor/razorEndpoints.js";
 import { ServerStateStore } from "./serverState.js";
+import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
 /**
  * Outcome of resolving Razor cohosting for a start: off (disabled via setting), unavailable (the
@@ -44,8 +45,8 @@ type RazorResolution =
   | { kind: "loaded"; launch: RazorLaunch; version: string };
 
 const MS_EXTENSION_ID = "ms-dotnettools.csharp";
-const CONTEXT_RUNNING = "csharpSolutionExplorer.languageServer.running";
-const CONTEXT_MS_CONFLICT = "csharpSolutionExplorer.languageServer.msConflict";
+const CONTEXT_RUNNING = CONTEXT_KEYS.running;
+const CONTEXT_MS_CONFLICT = CONTEXT_KEYS.conflict;
 const MS_CONFLICT_NOTIFIED_KEY = "languageServer.msConflictNotified";
 
 export class LanguageServerController {
@@ -145,7 +146,7 @@ export class LanguageServerController {
   private async doStart(): Promise<void> {
     this.cancelCrashRestart();
     await this.stopClient();
-    const config = vscode.workspace.getConfiguration("csharpSolutionExplorer.languageServer");
+    const config = vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION);
 
     if (!config.get<boolean>("enabled", true)) {
       this.state.set({ phase: "disabled", detail: "Disabled via settings." });
@@ -465,7 +466,7 @@ export class LanguageServerController {
     }
     await this.context.globalState.update(MS_CONFLICT_NOTIFIED_KEY, true);
     void vscode.window.showInformationMessage(
-      "C# Solution Explorer detected the Microsoft C# extension, so its bundled language server " +
+      `${PRODUCT_NAME} detected the Microsoft C# extension, so its bundled language server ` +
         "stays off to avoid conflicts. Disable the Microsoft C# extension to use the bundled server.",
     );
   }
