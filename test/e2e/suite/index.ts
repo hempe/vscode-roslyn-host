@@ -259,8 +259,11 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
 
   await step("the server's own restore of the never-restored projects shows in status.restoring, and goes at the end", async () => {
     // Multi and Web were never restored: the server restores the solution by itself (one dotnet restore
-    // instead of one per project) and says so only through its progress.
-    assert(consumer.restoring.some((files) => files.some((f) => samePath(f, paths.sln, process.platform))), `restoring seen: ${JSON.stringify(consumer.restoring)}`);
+    // instead of one per project) and says so only through its progress. It starts right after the
+    // projects have loaded (the step before may have ended just before it).
+    await waitFor("the solution in status.restoring", 2 * MIN, () =>
+      consumer.restoring.some((files) => files.some((f) => samePath(f, paths.sln, process.platform))) ? true : undefined,
+    );
     const status = await consumer.waitForStatus((s) => s.phase === "running" && s.restoring === undefined, 2 * MIN, "the restore to end");
     assert(!status.activity, `activity: ${status.activity}`);
     return JSON.stringify(consumer.restoring);

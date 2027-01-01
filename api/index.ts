@@ -46,7 +46,8 @@ export interface ServerStatus {
    * solution when several projects need it; the host's `restore` hook is not asked for those): the
    * project or solution files it restores, absolute paths (the name the server gave for one it did not
    * load, such as its own project for loose files). Empty until the server names the first. Absent
-   * when it restores nothing. `activity` has the server's text meanwhile.
+   * when it restores nothing. `activity` has the server's text meanwhile. The server starts it right
+   * after the projects have loaded, so it can begin just after `activity` went away.
    */
   restoring?: string[];
   /** In the `msExtConflict` phase: the extension that runs its own C# language server. */
