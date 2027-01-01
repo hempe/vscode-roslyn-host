@@ -19,10 +19,20 @@ import {
   NETCOREDBG_VERSION,
   toDebugRid,
 } from "./netcoredbgPackage.js";
-import { ExternalAttach, NetcoredbgProxyAdapter } from "./netcoredbgProxy.js";
+import { type AdapterFeatures, ExternalAttach, NETCOREDBG_FEATURES, NetcoredbgProxyAdapter } from "./netcoredbgProxy.js";
+import { readCommFromProc } from "./threadNames.js";
 import { DEBUG_SECTION, debugSetting } from "../identity.js";
 
 const CONFIG_SECTION = DEBUG_SECTION;
+
+/**
+ * Another debug adapter behind the same proxy and session handling (restart, the external-terminal
+ * attach, Stop): how to start it, and which of the proxy's additions it needs.
+ */
+export interface DebugEngine {
+  acquire(): Promise<{ command: string; args: string[] }>;
+  features: AdapterFeatures;
+}
 
 export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescriptorFactory, vscode.Disposable {
   /** Keeps the cached debugger version this window uses out of other windows' pruning. */
@@ -34,6 +44,8 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
     private readonly output: vscode.OutputChannel,
     /** Starts the session's program again once the session has ended; `slowStart`: because it started too slowly. */
     private readonly onRestart: (session: vscode.DebugSession, config: vscode.DebugConfiguration, slowStart?: boolean) => void,
+    /** Absent: netcoredbg, downloaded here. */
+    private readonly engine?: DebugEngine,
   ) {}
 
   async createDebugAdapterDescriptor(session: vscode.DebugSession): Promise<vscode.DebugAdapterDescriptor> {
@@ -49,14 +61,23 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
       this.state.update({ phase: "debugging", activity: undefined, detail: undefined });
       return new vscode.DebugAdapterInlineImplementation(new DevServerAdapter(devServer, restart));
     }
-    const { command, args } = await this.acquireAdapter();
+    const { command, args } = await (this.engine ? this.engine.acquire() : this.acquireAdapter());
     this.output.appendLine(`Starting debug adapter: ${command} ${args.join(" ")}`);
     this.state.update({ phase: "debugging", activity: undefined, detail: undefined });
     // Spawned by us rather than by VS Code, so `threads` responses can be given readable names, and
     // so the disguised-as-launch external-terminal flow can be rewritten into a real attach — see
     // externalAttachFrom() and netcoredbgProxy.ts's rewriteOutgoing().
     return new vscode.DebugAdapterInlineImplementation(
-      new NetcoredbgProxyAdapter(command, args, this.output, externalAttachFrom(session.configuration), restart, slowStart),
+      new NetcoredbgProxyAdapter(
+        command,
+        args,
+        this.output,
+        externalAttachFrom(session.configuration),
+        restart,
+        slowStart,
+        readCommFromProc,
+        this.engine?.features ?? NETCOREDBG_FEATURES,
+      ),
     );
   }
 
