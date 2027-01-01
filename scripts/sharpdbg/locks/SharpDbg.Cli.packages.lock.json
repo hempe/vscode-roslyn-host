@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "Microsoft.Diagnostics.DbgShim": {
+        "type": "Direct",
+        "requested": "[10.0.750501, )",
+        "resolved": "10.0.750501",
+        "contentHash": "B1an18ysFJXdlhfmHjIlsOHVIwekrFDZ1vyXjQ/IHk2kITwRe7RHUnrTsJTi1rzJl/zY58XZBfbjxrPwZAigkg==",
+        "dependencies": {
+          "Microsoft.Diagnostics.DbgShim.linux-arm": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.linux-arm64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.linux-musl-arm": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.linux-musl-arm64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.linux-musl-x64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.linux-x64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.osx-arm64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.osx-x64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.win-arm64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.win-x64": "10.0.750501",
+          "Microsoft.Diagnostics.DbgShim.win-x86": "10.0.750501"
+        }
+      },
+      "Ardalis.GuardClauses": {
+        "type": "Transitive",
+        "resolved": "5.0.0",
+        "contentHash": "jVPRvLw0xIUFto2cMrKgRYADWIHbEEfzZHGiU/swwNgl1zo28Q1zfSa3VUC3C0s9DyhFDPSaF4dEDQRyTZUcyQ=="
+      },
+      "ICorDebugSharp": {
+        "type": "Transitive",
+        "resolved": "0.1.10",
+        "contentHash": "4GV1PRFfs9YV2NCNtbAVBdLzVp3SK3rN9i+wIFGANXS7mu2z972ys8HplrbBRisakR5RqRLj9OOuNPS1/6ko1Q=="
+      },
+      "ICSharpCode.Decompiler": {
+        "type": "Transitive",
+        "resolved": "11.3.0.10298",
+        "contentHash": "4whRVvWUY81twNqzSxLiwxTlZn1oGBYIMwOILn60lv71ty3W7V6KepmSbiIsiIlylkEE9I+G0PR1zDaioLHtXw=="
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "Transitive",
+        "resolved": "5.9.0",
+        "contentHash": "jMNOo+uoBGiWbZ6Wx0dqU93r5WD4P5WnIRZdoz67RP5N09OUetHgAbo4L7hihOH1NHdD2TgW5/l+SP4gQukwww=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "0C7o9ys497xp0kZ64sL7C6nY/5WPQlxia28VlezdonBmjxbC6mIovAYs8mBoh/QooxBBZQCo/wMuZnV1kNk9GA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "6W6vBcpQFjlxog+KUGNM2fFy+XA2StC1PtnkEkechk68vFy3a28tGjEdnoA7NrxhMdr8a+zh/AmiUtBAmdkQPg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-arm": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "AESe367qovUqTznfbxR1cld4xfuIjJpBkaW3yPG2EorcuGux7V+KAbGBR/dhVIWjlCC9C2ndY64D/NBJnA1ZzQ=="
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-arm64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "0jlYr6DExVCtxCMJ7fmVvrOIzxei5Dsu0z3fLZoak9lV3bKsOwj76MFiDmyOOZqg48Q5U0h/+mlZ9b2+4/rqnQ=="
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-musl-arm": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "0yEl8a5C4keJIbGgT8CUYfrhtkmJ7n9WNhxY7Ye+pHDqRZlytC4ozDcIIS6oSZYfnw9P0X1Yp569CDks3ve2zA=="
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-musl-arm64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "m2mPt8mmV4WTWD4A3kSdRJXlz2c5chrQoFIN5/4I6duHw9EsFzjsBcnQv0oaadKd9dun7SHXpdi6tIGGazT60w=="
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-musl-x64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "aBwxwbZj464f1QgsSpqoa9nblTwsGUu5LzmydREgaeIcEowaNxhwwMvqFCxu02EaPaCsTPox6t77hNlzxs/GLA=="
+      },
+      "Microsoft.Diagnostics.DbgShim.linux-x64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "DXYFunILEZ7FOWMHWIDC9QhKgrkOpxo6b6c8PEfb6M0G+jNsEBzNNmK1HC/QJO/A99pCP+XtnvNlx8nlsrFTRA=="
+      },
+      "Microsoft.Diagnostics.DbgShim.osx-arm64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "pRkLDnnHC23SdN+qUGNZd+1JsYiFWXh96CE2D+kS9KhriwOxbBkuZ9M/YR402iCiB8y/s4PKT/ETyq4gnGethg=="
+      },
+      "Microsoft.Diagnostics.DbgShim.osx-x64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "WhKO3LvgT6mbWd2Hu4VeDJ6kFLI4Yv8ttTKex6OjRpf5uS13+IJK4LxrS6nrA7O7tyAzdMuAtGcu91Nd8tC3Rg=="
+      },
+      "Microsoft.Diagnostics.DbgShim.win-arm64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "4cXW58XHySdJKbxOm/TH4eLzxPB7/2t2x+6F9U619VPeFhXh1Xtg9r9oo9iA5OA4aQ7CSk+p4EQmQA3W86aO3g=="
+      },
+      "Microsoft.Diagnostics.DbgShim.win-x64": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "srqxd1IKOxq8MHh/BNk+fU5l6ebOcPorUij7h2Z8twdbcWC5rB+IR+OWF8y3TkszeRaDkLZYTkm48zLu0gLbzQ=="
+      },
+      "Microsoft.Diagnostics.DbgShim.win-x86": {
+        "type": "Transitive",
+        "resolved": "10.0.750501",
+        "contentHash": "FtjZrV5TZc3lhvkbd6xr4767HN6MbUzVqO4/OMoCekhgph5fEDnrOlBzC6lmjL20wEib4z6Z7pqMmcxl/nm9cw=="
+      },
+      "Microsoft.Diagnostics.NETCore.Client": {
+        "type": "Transitive",
+        "resolved": "0.2.750501",
+        "contentHash": "XVOWyjoikpjTecPv8fYWspgNGhXtOeMX3K3wq9kXftU9U04V6IwCY4NQuVrY/BIBwmui6lF8z7pNP64cwFvUNQ=="
+      },
+      "Microsoft.DiaSymReader": {
+        "type": "Transitive",
+        "resolved": "2.2.10",
+        "contentHash": "zmGsm6b2y3STDa/Of7rdkkfTDV8VuGB8aCqIkLoJIQh5tL78K3zJ8OUyFKnfsaORXmGr9iOKwDkZfUjeXi+CwA=="
+      },
+      "MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "M4DbxxYRpSNfhRbvB4xoSMmR1M2yp5oMoOOpa6HZ+ybwlwu+P4O/XJjTfjCNR9Iq29DAQB01Lqj0uRw44jK21w==",
+        "dependencies": {
+          "MP.Microsoft.CodeAnalysis.ExpressionEvaluator.ExpressionCompiler": "5.12.0",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.12.0",
+          "Microsoft.CodeAnalysis.Common": "5.12.0",
+          "Microsoft.DiaSymReader": "2.2.10"
+        }
+      },
+      "MP.Microsoft.CodeAnalysis.ExpressionEvaluator.ExpressionCompiler": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "8CwLPu6BWnSFNElQYMx9UHXt/FY3rPWp4jcREhFrplfw5kWYfAcSKl4GWTSVYKZ6ITO+z7D+UccUbebfZOb4eA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "5.12.0",
+          "Microsoft.DiaSymReader": "2.2.10"
+        }
+      },
+      "NeoSmart.AsyncLock": {
+        "type": "Transitive",
+        "resolved": "3.2.1",
+        "contentHash": "bYIpqtgA5oZWdSgcsGA4XLkKVYuz6Qc+aEVfTYPOIX2rSFbb8NFxHcBb5V62qio8Q6Au/Xn+7ci86VW9vqIk0w=="
+      },
+      "ZLinq": {
+        "type": "Transitive",
+        "resolved": "1.6.1",
+        "contentHash": "5x/IG9xtXbzUQ7iB2qkXvOuuBy1sydA2OLC4YrNHRsRiXsKaGP8noYYQ1ihpf6mB4nVINzgquLmvPI69h9gQ/g=="
+      },
+      "sharpdbg.application": {
+        "type": "Project",
+        "dependencies": {
+          "SharpDbg.DapProtocol": "[1.0.0, )",
+          "SharpDbg.Infrastructure": "[1.0.0, )"
+        }
+      },
+      "sharpdbg.dapprotocol": {
+        "type": "Project"
+      },
+      "sharpdbg.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Ardalis.GuardClauses": "[5.0.0, )",
+          "ICSharpCode.Decompiler": "[11.3.0.10298, )",
+          "ICorDebugSharp": "[0.1.10, )",
+          "MP.Microsoft.CodeAnalysis.CSharp.ExpressionEvaluator.ExpressionCompiler": "[5.12.0, )",
+          "Microsoft.CodeAnalysis.CSharp": "[5.12.0, )",
+          "Microsoft.Diagnostics.NETCore.Client": "[0.2.750501, )",
+          "NeoSmart.AsyncLock": "[3.2.1, )",
+          "ZLinq": "[1.6.1, )"
+        }
+      }
+    }
+  }
+}
