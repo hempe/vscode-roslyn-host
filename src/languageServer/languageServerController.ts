@@ -50,6 +50,7 @@ import { EXTENSION_ID } from "./formatterContribution.js";
 import { whileRunning } from "./whileRunning.js";
 import { createdOnce } from "./createdOnce.js";
 import { TESTS_OUTPUT_CHANNEL } from "./runTests.js";
+import { followServerRestores, hostRestoreCandidates } from "./restoreProgress.js";
 import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
 /**
@@ -461,7 +462,14 @@ export class LanguageServerController {
     const generation = ++this.generation;
     this.launchedConfiguration = getBuildConfiguration();
     this.launchedExtensions = [...(this.extras.serverExtensions?.() ?? [])];
-    const client = createLanguageClient(
+    // The restore the server runs by itself shows in the status (`restoring`); see restoreProgress.ts.
+    const restores = followServerRestores(
+      this.state,
+      () => (this.client === client && client.isRunning() ? { sendRequest: (method: string) => client.sendRequest(method) } : undefined),
+      () => generation === this.generation,
+      hostRestoreCandidates,
+    );
+    const client: LanguageClient = createLanguageClient(
       server,
       logLevel,
       logDir,
@@ -469,7 +477,11 @@ export class LanguageServerController {
       this.launchedConfiguration,
       razor,
       () => this.handleCrash(generation),
-      { extensions: this.launchedExtensions, beforeRequest: this.extras.beforeRequest },
+      {
+        extensions: this.launchedExtensions,
+        beforeRequest: this.extras.beforeRequest,
+        onWorkDoneProgress: (token, value) => restores.handle(token, value),
+      },
     );
     this.client = client;
     await client.start();
