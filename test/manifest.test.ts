@@ -53,7 +53,7 @@ describe("the extension's own identity", () => {
       "codeLens.references", "codeLens.tests",
       "navigation.decompiledSources", "navigation.sourceLinkAndEmbeddedSources", "formatting.sortUsings", "razor.enabled",
     ].map((k) => `${LANGUAGE_SERVER_SECTION}.${k}`);
-    const debug = ["version", "debuggerPath", "logging"].map((k) => `${DEBUG_SECTION}.${k}`);
+    const debug = ["debugger", "sharpDbgPath", "version", "debuggerPath", "logging"].map((k) => `${DEBUG_SECTION}.${k}`);
     assert.deepEqual(keys, [...server, ...debug].sort());
   });
 

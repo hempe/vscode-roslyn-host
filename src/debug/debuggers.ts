@@ -1,9 +1,10 @@
-// Ours. The debugger behind the debug type (identity.ts, DEBUGGER_TYPE), as an interface: which
-// debugger we ship is still open (netcoredbg today; SharpDbg and others are being compared), so the
-// debug type, the API and the launch configurations name none. extension.ts registers the chosen
-// implementation; netcoredbgDebugger.ts is the one there is.
+// Ours. The debugger behind the debug type (identity.ts, DEBUGGER_TYPE), as an interface, so the
+// debug type, the API and the launch configurations name none. Two implementations:
+// sharpDbgDebugger.ts and netcoredbgDebugger.ts; debuggerSwitch.ts picks one per session by the
+// setting `debug.debugger` (debuggerChoice.ts), and extension.ts registers the switch.
 
 import type * as vscode from "vscode";
+import { AUTO_DEBUGGER } from "./debuggerChoice.js";
 
 /** How VS Code starts the debugger's debug adapter. */
 export interface DebugAdapterCommand {
@@ -22,7 +23,8 @@ export interface DotnetDebugger {
   dispose(): void;
 }
 
-export const DEFAULT_DEBUGGER = "netcoredbg";
+/** What the setting `debug.debugger` means by `auto`, where it can run. */
+export const DEFAULT_DEBUGGER: string = AUTO_DEBUGGER;
 
 /** The debugger called `name` (default: DEFAULT_DEBUGGER) among `available`. */
 export function pickDebugger(available: readonly DotnetDebugger[], name: string = DEFAULT_DEBUGGER): DotnetDebugger {

@@ -1,5 +1,5 @@
-// Ours. The debugger behind the debug type is one implementation of DotnetDebugger (netcoredbg
-// today); pickDebugger chooses it. Which one is still open, so nothing else names netcoredbg.
+// Ours. The debugger behind the debug type is one implementation of DotnetDebugger (SharpDbg or
+// netcoredbg); pickDebugger finds one by name.
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -13,11 +13,11 @@ const fake = (name: string): DotnetDebugger => ({
 });
 
 describe("pickDebugger", () => {
-  const available = [fake("netcoredbg"), fake("other")];
+  const available = [fake("sharpdbg"), fake("netcoredbg"), fake("other")];
 
-  it("takes netcoredbg by default", () => {
-    assert.equal(DEFAULT_DEBUGGER, "netcoredbg");
-    assert.equal(pickDebugger(available).name, "netcoredbg");
+  it("takes SharpDbg by default", () => {
+    assert.equal(DEFAULT_DEBUGGER, "sharpdbg");
+    assert.equal(pickDebugger(available).name, "sharpdbg");
   });
 
   it("takes the one asked for", () => {
@@ -25,7 +25,7 @@ describe("pickDebugger", () => {
   });
 
   it("names the available ones when asked for an unknown one", () => {
-    assert.throws(() => pickDebugger(available, "vsdbg"), /vsdbg.*netcoredbg, other/);
+    assert.throws(() => pickDebugger(available, "vsdbg"), /vsdbg.*sharpdbg, netcoredbg, other/);
   });
 });
 

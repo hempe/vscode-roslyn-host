@@ -1,4 +1,4 @@
-// Ours. Activates the extracted language server and the netcoredbg debug adapter, and
+// Ours. Activates the extracted language server and the debugger (SharpDbg or netcoredbg), and
 // returns the API. The F5 experience (configuration provider, build before launch, external
 // terminal, browser, hot reload) stays in the host extension; here a launch configuration must name
 // the program itself.
@@ -9,7 +9,9 @@ import type { CSharpLanguageServerApi } from "./api.js";
 import { DEBUG_TYPE, unpackConfig } from "./debug/debugConfig.js";
 import { DebuggerStateStore } from "./debug/debugState.js";
 import { clearDebuggerCache } from "./debug/netcoredbgDownloader.js";
-import { launchProblem, pickDebugger, type DotnetDebugger } from "./debug/debuggers.js";
+import { launchProblem, type DotnetDebugger } from "./debug/debuggers.js";
+import { DebuggerSwitch } from "./debug/debuggerSwitch.js";
+import { clearSharpDbgCache, SharpDbgDebugger } from "./debug/sharpDbgDebugger.js";
 import { clearDebugProxyCache, registerBlazorWasmDebugger } from "./debug/blazorWasm/registerBlazorWasm.js";
 import { NetcoredbgDebugger } from "./debug/netcoredbgDebugger.js";
 import { createApi } from "./host/apiImpl.js";
@@ -73,7 +75,7 @@ export function activate(context: vscode.ExtensionContext): CSharpLanguageServer
 export function deactivate(): void {}
 
 /**
- * The debugger for DEBUG_TYPE (netcoredbg), with restart as in the original's debug/activate.ts: a
+ * The debugger for DEBUG_TYPE (SharpDbg or netcoredbg, per session: debuggerSwitch.ts), with restart as in the original's debug/activate.ts: a
  * registered host restarts the session its own way (restartDebugSession), else the configuration
  * packed into `restartWith` starts again.
  */
@@ -81,11 +83,14 @@ function activateDebugAdapter(context: vscode.ExtensionContext): { state: Debugg
   const state = new DebuggerStateStore();
   const output = vscode.window.createOutputChannel(DEBUGGER_OUTPUT_CHANNEL);
   const toRestart = new Map<string, { config: vscode.DebugConfiguration; slowStart: boolean }>();
-  const dotnetDebugger = pickDebugger([
-    new NetcoredbgDebugger(context, state, output, (session, config, slowStart = false) => {
-      toRestart.set(session.id, { config, slowStart });
-    }),
-  ]);
+  const onRestart = (session: vscode.DebugSession, config: vscode.DebugConfiguration, slowStart = false) => {
+    toRestart.set(session.id, { config, slowStart });
+  };
+  const dotnetDebugger = new DebuggerSwitch(
+    new SharpDbgDebugger(context, state, output, onRestart),
+    new NetcoredbgDebugger(context, state, output, onRestart),
+    output,
+  );
   context.subscriptions.push(
     state,
     output,
@@ -120,6 +125,7 @@ function activateDebugAdapter(context: vscode.ExtensionContext): { state: Debugg
     }),
     vscode.commands.registerCommand(COMMANDS.debugClearCache, async () => {
       await clearDebuggerCache(context.globalStorageUri);
+      await clearSharpDbgCache(context.globalStorageUri);
       await clearDebugProxyCache(context.globalStorageUri);
       void vscode.window.showInformationMessage("The downloaded .NET debugger was removed. It will be fetched again on the next debug session.");
     }),
