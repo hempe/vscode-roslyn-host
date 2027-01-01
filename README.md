@@ -39,6 +39,15 @@ Besides IntelliSense, diagnostics and the rest, a few things you set or run:
   another. Other extensions can run the command with a file and `{ projectName, tfm }`, as with
   Microsoft's `csharp.changeProjectContext`.
 - **Rerun Source Generators.** Runs every source generator again and updates the generated files.
+- **Diagnostics scope.** `diagnosticsScope` (`openFiles`, the default; `fullSolution`; `none`) sets
+  how widely errors and warnings are reported, for analyzers and the compiler. While it is not set,
+  Microsoft's `dotnet.backgroundAnalysis.analyzerDiagnosticsScope` and
+  `dotnet.backgroundAnalysis.compilerDiagnosticsScope` count, each for its own.
+- **Projects that are not loaded.** Opening a file of a project the server has not loaded (left out
+  of a solution filter, or unloaded by a Solution Explorer) does not load it: the file opens as a
+  loose file, as in Microsoft's C# extension. `loadProjectsOnDemand` turns loading on (no restart);
+  unset, it is on only with `loadMode` `openProjects`. Microsoft's `dotnet.projects.loadOnDemand`
+  counts too.
 
 ## Debugging Blazor WebAssembly
 
@@ -141,7 +150,7 @@ await vscode.debug.startDebugging(folder, { type: api.debugType, request: "launc
 
 What the server loads:
 
-- `openSolution(file)`: a .sln or .slnx. Resolves once the server has opened it, or at once while it is off (it loads it when it starts).
+- `openSolution(file)`: a .sln, .slnx or solution filter (.slnf: only its projects load). Resolves once the server has opened it, or at once while it is off (it loads it when it starts).
 - `openProjects(files)`: loose projects instead of a solution.
 - `awaitSolutionChoice(candidates)`: several solutions, none chosen yet: load nothing until `openSolution`.
 - `closeSolution()`: no solution any more: the server goes back to what it finds by itself (by `loadMode`).
@@ -151,7 +160,7 @@ Talking to the server:
 
 - `sendServerRequest(method, params)` and `sendServerNotification(method, params)`: like the C# extension's `experimental.sendServerRequest`. They reject while the server is off, and say why.
 - `applyCodeAction(action)`: resolves and applies a code action the server offered, such as "Suppress in source" from a "Suppress or configure issues" group.
-- `status` and `onDidChangeStatus`: the phase (`downloading`, `running`, `msExtConflict`, ...), the loaded solution or projects, Razor, what it is doing.
+- `status` and `onDidChangeStatus`: the phase (`downloading`, `running`, `msExtConflict`, ...), the loaded solution or projects, Razor, what it is doing. `status.restoring`: the files the server restores by itself (a project never restored), while it does.
 
 Server extensions (.NET assemblies loaded into the server, see below):
 
@@ -171,7 +180,7 @@ Hooks of a host (`registerHost`, all optional):
 
 - `opensWorkspace: true`: the host says what to load (`openSolution`, `openProjects`, `awaitSolutionChoice` or `closeSolution`); the server's first load waits for that, at most 30 seconds. Register in your `activate`, before your discovery.
 - `findFiles(globs)`: the host's project discovery, with its excludes.
-- `restore(project, { force })`: the host's restore for projects restored on another machine (the restore check); the server waits for it. A project never restored is restored by the server itself.
+- `restore(project, { force })`: the host's restore for projects restored on another machine (the restore check); the server waits for it. A project never restored is restored by the server itself: `status.restoring` shows it.
 - `assetsFile(project)`: where the project's project.assets.json is.
 - `restartDebugSession(session, config, slowStart)`: how a session that asked to restart starts again.
 

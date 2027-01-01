@@ -48,6 +48,7 @@ Keep one small module that talks to the API, so the rest of your code does not c
 | Your state | Call |
 | --- | --- |
 | One solution is active | `api.openSolution(file)` |
+| A solution filter (.slnf) is active, or you leave projects out (unloaded) | `api.openSolution(filter)`: the server loads the projects the filter lists |
 | Several solutions, none chosen yet | `api.awaitSolutionChoice(candidates)` |
 | Loose projects | `api.openProjects(files)` |
 | No solution (at start) | `api.closeSolution()`: the server finds the projects (through `findFiles`, below) |
@@ -56,6 +57,10 @@ Keep one small module that talks to the API, so the rest of your code does not c
 
 Call them again on every change. They reject when the user's `loadMode` setting never loads what
 you asked for; log that and go on.
+
+A project you leave out stays out: opening one of its files does not load it (the server would by
+itself; this extension turns that off, as Microsoft's C# extension does). Its files open as loose
+files. The user's `loadProjectsOnDemand` setting turns it back on.
 
 The server starts when this extension activates, which is before yours. So that its first load is
 your choice and not the projects it finds by itself, register your host first, with
@@ -68,7 +73,9 @@ your choice and not the projects it finds by itself, register your host first, w
 
 - `opensWorkspace: true`: you tell the server what to load (section 3); its first load waits for you.
 - `findFiles(globs)`: your project discovery, with your excludes.
-- `restore(project, { force })`: your restore, so it shows in your UI.
+- `restore(project, { force })`: your restore, so it shows in your UI. A project that was never
+  restored is restored by the server itself, without this hook: `api.status.restoring` lists the
+  files while it does (absolute paths), so your UI can show it or wait for it.
 - `assetsFile(project)`: where `project.assets.json` is, if you know about moved `obj` folders.
 - `restartDebugSession(session, config, slowStart)`: how a session that asked to restart starts
   again (your F5 flow).
@@ -152,6 +159,7 @@ What a user of your bundled server notices when nothing is set. Keep your behavi
 | What | This extension | jomblebee's extension (0.25.1) |
 | --- | --- | --- |
 | `diagnosticsScope` | `openFiles` | `fullSolution` |
+| Opening a file of a project that is not loaded | opens as a loose file (`loadProjectsOnDemand` unset; on in `loadMode` `openProjects`) | loads its project (the server's default) |
 | `editor.defaultFormatter` for `[csharp]`, `[aspnetcorerazor]` | not claimed: VS Code picks the only C# formatter | his extension |
 | `editor.formatOnType` for `[aspnetcorerazor]` | not set (VS Code's default, off) | `true` |
 | `editor.tabCompletion` for `[csharp]`, `[aspnetcorerazor]` | not set | `onlySnippets` |

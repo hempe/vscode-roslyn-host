@@ -79,6 +79,17 @@ the stand-ins under `src/solutionExplorer/` (his real versions live in his repos
 | --- | --- | --- |
 | 33aecc5 | Fix: file URIs to the server write a Windows drive letter's colon as `:` (`file:///c:/…`); `c%3A` made System.Uri read a folder, so every open document was a miscellaneous file (no semantic diagnostics, no completion from other files, no project contexts). The handshake's solution/project URIs and the Razor locations use the same conversion | `src/languageServer/protocolUri.ts`, `src/languageServer/roslynClient.ts`, `src/languageServer/razor/razorEndpoints.ts` |
 
+## Branch `gaps2` (what Shinobi .NET Studio's host-only run found)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 95f1870 | Fix: Microsoft's `dotnet.backgroundAnalysis.analyzerDiagnosticsScope` / `.compilerDiagnosticsScope` count (each for its own scope) while ours is not set; `projects.dotnet_load_on_demand` answered off (the server's default is on: opening a file of a project left out of the solution loaded it), on in `loadMode` `openProjects`; `..._when_ambiguous` answered with Microsoft's default | `src/languageServer/serverConfiguration.ts` (the setting `loadProjectsOnDemand` in `package.json`: his namespace on his side) |
+| 1e1b2de | Fix: one "C# Tests (Language Server)" output channel, not one per server start (new: `createdOnce.ts`) | `src/languageServer/runTests.ts`, `roslynClient.ts`, `languageServerController.ts` |
+| fca1ca5 | Seam: `ServerStatus.restoring`; `ClientExtras.onWorkDoneProgress` from the client's `handleWorkDoneProgress` middleware | `src/languageServer/serverState.ts`, `roslynClient.ts` |
+| fd37b7b | Seam: the controller feeds each client's progress to the restore follower (new: `restoreProgress.ts`, which imports `src/host/hostWorkspace.ts`: his version would read his solution model) | `src/languageServer/languageServerController.ts` |
+
+Not for him: `.slnf` in `openSolution` and `projectsInSolution` (`src/host/`), the API's `status.restoring`.
+
 ## Problems in tools under us (not posted)
 
 Found while working here. Nothing is posted anywhere; each needs a fix and proof before it goes up.

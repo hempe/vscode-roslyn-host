@@ -19,3 +19,9 @@
 - Windows: open files belong to their projects again (diagnostics, completion from other files, project contexts): file URIs reach the server as `file:///c:/…`, not `file:///c%3A/…`.
 - Windows: `openProjects` settles when the server reports the paths with a lower-case drive letter.
 - Debug type `csharpLanguageServer.blazorwasm` (API `blazorWasmDebugType`): Blazor WebAssembly apps, standalone or in a Blazor Web App, debugged in the browser through VS Code's JavaScript debugger and the debugging proxy from nuget.org (pinned per .NET major, .NET 8 to 11). No C# extension needed.
+- Microsoft's `dotnet.backgroundAnalysis.analyzerDiagnosticsScope` and `.compilerDiagnosticsScope` count while `diagnosticsScope` is not set, each for its own scope. The default stays `openFiles`.
+- Opening a file of a project that is not loaded (outside a solution filter, unloaded by the host) no longer loads that project: the server's on-demand loading is off, as in Microsoft's C# extension. Setting `loadProjectsOnDemand` (Microsoft's `dotnet.projects.loadOnDemand` counts too); on by itself with `loadMode` `openProjects`.
+- Loose C# files with top-level statements get no semantic errors when it is unclear they are a program, as with Microsoft's defaults (`dotnet.projects.enableFileBasedProgramsWhenAmbiguous` counts).
+- API `openSolution` takes a solution filter (.slnf); `status.solution` is the filter.
+- API `status.restoring`: the files the server restores by itself (a project never restored), while it does.
+- One "C# Tests (Language Server)" output channel, not a new one per server start.
