@@ -4,13 +4,15 @@ This extension includes and/or downloads third-party open-source components.
 
 ## Bundled in this repository
 
-### C# TextMate grammar — `syntaxes/csharp.tmLanguage`
+### ASP.NET Razor TextMate grammar & language configuration — `syntaxes/aspnetcorerazor.tmLanguage.json`, `razor-language-configuration.json`
 
-Vendored from [dotnet/csharp-tmLanguage](https://github.com/dotnet/csharp-tmLanguage),
-which provides syntax highlighting for C#.
+Vendored from [dotnet/vscode-csharp](https://github.com/dotnet/vscode-csharp)
+(`src/razor/syntaxes/aspnetcorerazor.tmLanguage.json` and
+`src/razor/language-configuration.json`), which provide syntax highlighting and
+editor configuration for Razor (`.razor` / `.cshtml`) files.
 
 - License: MIT
-- Copyright (c) .NET Foundation
+- Copyright (c) .NET Foundation and Contributors
 
 ```
 MIT License
@@ -35,18 +37,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-### ASP.NET Razor TextMate grammar & language configuration — `syntaxes/aspnetcorerazor.tmLanguage.json`, `razor-language-configuration.json`
-
-Vendored from [dotnet/vscode-csharp](https://github.com/dotnet/vscode-csharp)
-(`src/razor/syntaxes/aspnetcorerazor.tmLanguage.json` and
-`src/razor/language-configuration.json`), which provide syntax highlighting and
-editor configuration for Razor (`.razor` / `.cshtml`) files.
-
-- License: MIT
-- Copyright (c) .NET Foundation and Contributors
-
-(Same MIT license text as above.)
 
 ### Razor cohosting client — `src/languageServer/razor/`
 
@@ -116,21 +106,6 @@ actions invoke (`roslyn.client.peekReferences`, `nestedCodeAction`, `fixAllCodeA
 
 (Same MIT license text as above.)
 
-### Language-server integration tests — `test/integration/suite/vscode-csharp/`, `test/integration/assets/vscode-csharp/`
-
-Integration tests and their helpers are ported from
-[dotnet/vscode-csharp](https://github.com/dotnet/vscode-csharp)
-(`test/lsptoolshost/integrationTests/**`) to this repository's test harness; the
-`slnWithCsproj` test project, its `NuGet.config` and the repository's
-`Directory.Build.props` and `.editorconfig` are copied unchanged, together with
-its licence (`LICENSE.txt`). Test-only: none of it is part of the extension
-package.
-
-- License: MIT
-- Copyright (c) .NET Foundation and Contributors
-
-(Same MIT license text as above.)
-
 <!-- BEGIN GENERATED npm NOTICES -->
 
 ## Bundled npm dependencies
@@ -141,10 +116,10 @@ full. Development-only dependencies are not listed because they are never shippe
 
 | Package | Version | Licence |
 | --- | --- | --- |
-| [`@isaacs/nonrecursive-glob-match`](https://github.com/isaacs/nonrecursive-glob-match) | 1.1.14 | BlueOak-1.0.0 |
+| [`@isaacs/nonrecursive-glob-match`](https://github.com/isaacs/nonrecursive-glob-match) | 1.1.15 | BlueOak-1.0.0 |
 | [`balanced-match`](https://github.com/juliangruber/balanced-match) | 4.0.4 | MIT |
 | [`brace-expansion`](https://github.com/juliangruber/brace-expansion) | 5.1.6 | MIT |
-| [`minimatch`](https://github.com/isaacs/minimatch) | 11.0.31 | BlueOak-1.0.0 |
+| [`minimatch`](https://github.com/isaacs/minimatch) | 11.0.33 | BlueOak-1.0.0 |
 | [`pend`](https://github.com/andrewrk/node-pend) | 1.2.0 | MIT |
 | [`semver`](https://github.com/npm/node-semver) | 7.8.6 | ISC |
 | [`vscode-jsonrpc`](https://github.com/Microsoft/vscode-languageserver-node) | 10.0.2 | MIT |
@@ -154,7 +129,7 @@ full. Development-only dependencies are not listed because they are never shippe
 | [`vscode-languageserver-types`](https://github.com/Microsoft/vscode-languageserver-node) | 3.18.6 | MIT |
 | [`yauzl`](https://github.com/thejoshwolfe/yauzl) | 3.4.0 | MIT |
 
-### `@isaacs/nonrecursive-glob-match` 1.1.14 — BlueOak-1.0.0
+### `@isaacs/nonrecursive-glob-match` 1.1.15 — BlueOak-1.0.0
 
 Transitive dependency.
 
@@ -276,9 +251,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `minimatch` 11.0.31 — BlueOak-1.0.0
+### `minimatch` 11.0.33 — BlueOak-1.0.0
 
-Used for glob matching for solution/project file filters.
+Transitive dependency.
 
 ```
 # Blue Oak Model License

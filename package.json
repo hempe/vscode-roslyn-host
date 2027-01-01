@@ -1,10 +1,18 @@
 {
   "name": "csharp-language-server",
-  "displayName": "C# Language Server (Roslyn + netcoredbg)",
+  "displayName": "<display name>",
   "description": "DRAFT, not published. The Roslyn language server and the netcoredbg debugger from jomblebee's C# Solution Explorer as a small extension other extensions can depend on.",
   "version": "0.0.1",
   "publisher": "placeholder",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hempe/vscode-roslyn-host"
+  },
+  "bugs": {
+    "url": "https://github.com/hempe/vscode-roslyn-host/issues"
+  },
+  "homepage": "https://github.com/hempe/vscode-roslyn-host#readme",
   "private": true,
   "engines": {
     "vscode": "^1.106.0"
@@ -369,7 +377,14 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "check-types": "tsc --noEmit",
-    "test": "node --import tsx --test \"test/**/*.test.ts\""
+    "lint": "oxlint src test --deny-warnings",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "notices": "node scripts/generate-third-party-notices.mjs",
+    "notices:check": "node scripts/generate-third-party-notices.mjs --check",
+    "vscode:prepublish": "npm run build",
+    "package": "node scripts/package-vsix.mjs",
+    "check:vsix": "node scripts/check-vsix.mjs",
+    "check:placeholders": "node scripts/check-placeholders.mjs"
   },
   "dependencies": {
     "vscode-jsonrpc": "^10.0.2",
@@ -380,7 +395,10 @@
     "@types/node": "^20.0.0",
     "@types/vscode": "1.106.0",
     "@types/yauzl": "^3.4.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.2",
+    "ovsx": "1.5.1",
+    "oxlint": "^1.100.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   }
