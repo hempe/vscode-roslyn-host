@@ -9,3 +9,4 @@
 - Change Project Context… and a status item for files of multi-targeted projects.
 - Rerun Source Generators.
 - No .NET 10 runtime: Install .NET Runtime puts one into the extension's storage, for the server only.
+- Debug type `csharpLanguageServer.blazorwasm` (API `blazorWasmDebugType`): Blazor WebAssembly apps, standalone or in a Blazor Web App, debugged in the browser through VS Code's JavaScript debugger and the debugging proxy from nuget.org (pinned per .NET major, .NET 8 to 11). No C# extension needed.

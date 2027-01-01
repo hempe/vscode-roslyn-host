@@ -504,6 +504,19 @@ provide Razor language features — there is no separate download.
 - License: MIT
 - Copyright (c) .NET Foundation and Contributors
 
+### BrowserDebugHost (Blazor WebAssembly debugging proxy)
+
+For the `csharpLanguageServer.blazorwasm` debug type, the proxy is downloaded on the first
+Blazor WebAssembly debug session from nuget.org, in Microsoft's
+`Microsoft.AspNetCore.Components.WebAssembly.DevServer` package (one pinned version per .NET
+major, checked against its SHA-512), and cached locally. Only its `tools/BlazorDebugProxy/`
+folder is kept. It is **not** bundled with this extension.
+
+- Source: <https://github.com/dotnet/runtime> (the proxy) and <https://github.com/dotnet/aspnetcore> (the package)
+- Package: `Microsoft.AspNetCore.Components.WebAssembly.DevServer` on nuget.org
+- License: MIT (the package also carries its own THIRD-PARTY-NOTICES.txt)
+- Copyright (c) .NET Foundation and Contributors
+
 ### netcoredbg (.NET debug adapter)
 
 The debugger is downloaded on first use from the

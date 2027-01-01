@@ -40,6 +40,45 @@ Besides IntelliSense, diagnostics and the rest, a few things you set or run:
   Microsoft's `csharp.changeProjectContext`.
 - **Rerun Source Generators.** Runs every source generator again and updates the generated files.
 
+## Debugging Blazor WebAssembly
+
+The debug type `csharpLanguageServer.blazorwasm` runs a Blazor WebAssembly app and debugs its C# in
+the browser: breakpoints in `.razor` components and `.cs` files, stepping, locals, the call stack.
+It needs no C# extension.
+
+```jsonc
+// .vscode/launch.json
+{
+  "type": "csharpLanguageServer.blazorwasm",
+  "request": "launch",
+  "name": "Blazor",
+  "project": "${workspaceFolder}/App/App.csproj"
+}
+```
+
+- **Which project.** The standalone app (`dotnet new blazorwasm`), or the server that hands the app
+  out: a Blazor Web App with WebAssembly components (`dotnet new blazor -int WebAssembly`) or an
+  older hosted app. Which of the two it is, it reads from the project.
+- **.NET 8, 10 and 11.** The debugging proxy comes from Microsoft's
+  `Microsoft.AspNetCore.Components.WebAssembly.DevServer` package on nuget.org (MIT), one pinned
+  version per .NET major, checked against its SHA-512 and cached. .NET 11's templates no longer
+  bring the proxy along, so it is downloaded for every app, on the first F5. It runs on the .NET
+  runtime of its major or newer.
+- **What it starts.** A standalone app runs with `dotnet run`, which builds it. A server is built and
+  runs under `csharpLanguageServer.dotnet`, so its own C# can be debugged too. Then the browser
+  starts through VS Code's built-in JavaScript debugger, connected through the proxy.
+- **Stop** ends the browser, the app and the proxy. So does closing the browser, or the app ending.
+- **The page.** The launch profile's URL (and its `launchUrl`) from `Properties/launchSettings.json`,
+  the first profile unless `launchSettingsProfile` names one. `url` sets it directly.
+- **The browser.** Chrome, or Edge with `"browser": "edge"`. Another Chromium-based browser:
+  `"browserConfig": { "runtimeExecutable": "/usr/bin/chromium" }`. `browserConfig` goes to the
+  browser's launch as it is.
+- **Clear Debugger Cache** also removes the downloaded proxies.
+
+More attributes, with the C# extension's `blazorwasm` meaning: `cwd` (the project's folder, when
+`project` is not set), `hosted`, `program`, `args`, `env`, `webRoot`, `timeout`. Ours: `build`
+(`false`: the server is not built first).
+
 ## Plays well with others
 
 It stays off, with no server, no formatter and none of the commands the C# extensions also register,
@@ -74,6 +113,7 @@ All ids are in its own namespace, `csharpLanguageServer`:
 | Project context status item | `csharpLanguageServer.projectContext` |
 | Status view (Explorer) | `csharpLanguageServer.status` |
 | Debug type | `csharpLanguageServer.dotnet` (netcoredbg today; the type names no debugger, so another can take its place) |
+| Blazor WebAssembly debug type | `csharpLanguageServer.blazorwasm` |
 | Protocol trace setting | `csharpLanguageServer.server.trace.server` |
 
 In jomblebee's extension the same settings are `csharpSolutionExplorer.languageServer.*` and
@@ -117,6 +157,7 @@ Server extensions (.NET assemblies loaded into the server, see below):
 Debugging:
 
 - `debugType`: the type to launch (`program`, `args`, `cwd`, `env`, `stopAtEntry`) or attach (`processId`) with. The caller builds the program first.
+- `blazorWasmDebugType`: the type for Blazor WebAssembly apps (`project`, see "Debugging Blazor WebAssembly").
 - `debuggerStatus`, `onDidChangeDebuggerStatus`, `acquireDebugger()`: the debugger's state, and its download ahead of F5.
 
 Hooks of a host (`registerHost`, all optional):
