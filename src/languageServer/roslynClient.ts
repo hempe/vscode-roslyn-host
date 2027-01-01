@@ -39,6 +39,8 @@ export interface ClientExtras {
   extensions?: readonly string[];
   /** Sees (and may change) the params of every request the client sends, before it goes out. */
   beforeRequest?: (params: unknown) => void;
+  /** Sees every work-done progress value the server reports (its restore, project loads). */
+  onWorkDoneProgress?: (token: string | number, value: { kind: "begin" | "report" | "end"; title?: string; message?: string; cancellable?: boolean }) => void;
 }
 
 /**
@@ -108,6 +110,14 @@ export function createLanguageClient(
               return next(type, params, token);
             },
           } satisfies Pick<NonNullable<LanguageClientOptions["middleware"]>, "sendRequest">
+        : {}),
+      ...(extras.onWorkDoneProgress
+        ? {
+            handleWorkDoneProgress: (token, params, next) => {
+              extras.onWorkDoneProgress?.(token, params);
+              next(token, params);
+            },
+          } satisfies Pick<NonNullable<LanguageClientOptions["middleware"]>, "handleWorkDoneProgress">
         : {}),
       // Roslyn pulls its options via workspace/configuration using editorconfig-style section names.
       // serverConfiguration.ts answers the ones we have settings for; null keeps the server's default.

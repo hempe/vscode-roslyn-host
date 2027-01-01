@@ -30,6 +30,11 @@ export interface ServerStatus {
   projects?: string[];
   /** Current activity text, e.g. "Restoring…" / "Initializing projects…". */
   activity?: string;
+  /**
+   * While the server runs `dotnet restore` by itself (restoreProgress.ts): the files it restores,
+   * absolute paths where known (else the name the server gave); empty until it names one.
+   */
+  restoring?: string[];
   /** In the msExtConflict phase: the extension that runs its own C# language server. */
   conflictWith?: { id: string; name: string };
   /** Extra detail or an error message for the failed/conflict phases. */
