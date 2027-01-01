@@ -5,6 +5,7 @@
 //   npx tsx scripts/update-download-pins.ts              # hash from the primary feed and GitHub
 //   npx tsx scripts/update-download-pins.ts --both-feeds # also download from the fallback feed
 //                                                        # and require the same bytes there
+//   npx tsx scripts/update-download-pins.ts --blazor-only # only the Blazor debugging proxy pins
 //
 // Where the pins come from:
 // - Roslyn: the Azure feeds publish no checksum (neither the registration nor the v2 API has a
@@ -14,6 +15,9 @@
 //   we don't verify that.)
 // - dotnet-install.sh / .ps1 (the private .NET runtime): raw files of dotnet/install-scripts at the
 //   commit INSTALL_SCRIPTS_COMMIT (runtimeInstall.ts), which never change; bump the commit to update.
+// - The Blazor WebAssembly debugging proxy (the DevServer package on nuget.org, one version per
+//   .NET major, src/debug/blazorWasm/): nuget.org's catalog publishes the package's SHA-512; the
+//   script downloads each version, requires that hash to match, and writes debugProxyPins.ts.
 // - netcoredbg: GitHub publishes a SHA-256 `digest` for each release asset; the script downloads
 //   the asset, requires that digest to match, and pins the SHA-512 of the same bytes.
 //
@@ -33,6 +37,12 @@ import {
   parsePackageBaseAddress,
 } from "../src/languageServer/roslynPackage.js";
 import { DEBUGGER_RIDS, OLDER_GLIBC_DEBUGGER_RIDS, SERVER_RIDS } from "../src/shared/downloadPins.js";
+import {
+  DEBUG_PROXY_PACKAGE_ID,
+  DEBUG_PROXY_PLATFORM,
+  DEBUG_PROXY_VERSIONS,
+  debugProxyNupkgUrl,
+} from "../src/debug/blazorWasm/debugProxyPackage.js";
 import { INSTALL_SCRIPT_NAMES, INSTALL_SCRIPTS_COMMIT, installScriptUrl } from "../src/languageServer/runtimeInstall.js";
 
 interface Hashed {
@@ -141,6 +151,47 @@ async function installScriptPins(): Promise<Record<string, Hashed>> {
   return pins;
 }
 
+/** nuget.org's SHA-512 of a package (base64 in its catalog entry), as hex, and its size. */
+async function nugetOrgHash(id: string, version: string): Promise<{ sha512: string; size: number }> {
+  const leaf = (await json(`https://api.nuget.org/v3/registration5-semver1/${id.toLowerCase()}/${version.toLowerCase()}.json`)) as {
+    catalogEntry: string;
+  };
+  const entry = (await json(leaf.catalogEntry)) as { packageHash: string; packageHashAlgorithm: string; packageSize: number };
+  if (entry.packageHashAlgorithm !== "SHA512") {
+    throw new Error(`${id} ${version}: nuget.org's hash is ${entry.packageHashAlgorithm}, not SHA512`);
+  }
+  return { sha512: Buffer.from(entry.packageHash, "base64").toString("hex"), size: entry.packageSize };
+}
+
+async function debugProxyPins(): Promise<Record<string, Record<string, Hashed>>> {
+  const pins: Record<string, Record<string, Hashed>> = {};
+  for (const version of Object.values(DEBUG_PROXY_VERSIONS)) {
+    process.stderr.write(`${DEBUG_PROXY_PACKAGE_ID} ${version}… `);
+    const hashed = await hashUrl(debugProxyNupkgUrl(version));
+    const published = await nugetOrgHash(DEBUG_PROXY_PACKAGE_ID, version);
+    if (published.sha512 !== hashed.sha512 || published.size !== hashed.size) {
+      throw new Error(`${DEBUG_PROXY_PACKAGE_ID} ${version}: the download does not match nuget.org's catalog hash`);
+    }
+    process.stderr.write(`${hashed.size} bytes, nuget.org's SHA-512 matches\n`);
+    pins[version] = { [DEBUG_PROXY_PLATFORM]: hashed };
+  }
+  return pins;
+}
+
+/** Replaces the block between the GENERATED markers of `file`. */
+function writeGenerated(file: string, generated: string): void {
+  const source = fs.readFileSync(file, "utf8");
+  const begin = "// BEGIN GENERATED";
+  const end = "// END GENERATED";
+  const from = source.indexOf(begin);
+  const to = source.indexOf(end) + end.length;
+  if (from < 0 || to < end.length) {
+    throw new Error(`${file} has no generated block`);
+  }
+  fs.writeFileSync(file, source.slice(0, from) + generated + source.slice(to));
+  process.stderr.write(`Wrote ${file}\n`);
+}
+
 function render(table: Record<string, Record<string, Hashed>>): string {
   const lines: string[] = [];
   for (const [version, rids] of Object.entries(table)) {
@@ -157,6 +208,10 @@ function render(table: Record<string, Record<string, Hashed>>): string {
 }
 
 async function main(): Promise<void> {
+  if (process.argv.includes("--blazor-only")) {
+    await writeDebugProxyPins();
+    return;
+  }
   const bothFeeds = process.argv.includes("--both-feeds");
   const roslyn = { [ROSLYN_LS_VERSION]: await roslynPins(bothFeeds) };
   const debuggers: Record<string, Record<string, Hashed>> = {
@@ -180,6 +235,16 @@ async function main(): Promise<void> {
   }
   fs.writeFileSync(file, source.slice(0, from) + generated + source.slice(to));
   process.stderr.write(`Wrote ${file}\n`);
+  await writeDebugProxyPins();
+}
+
+async function writeDebugProxyPins(): Promise<void> {
+  const file = path.join(import.meta.dirname, "..", "src", "debug", "blazorWasm", "debugProxyPins.ts");
+  writeGenerated(
+    file,
+    `// BEGIN GENERATED by scripts/update-download-pins.ts on ${new Date().toISOString().slice(0, 10)}; do not edit by hand.\n` +
+      `export const DEBUG_PROXY_PINS: PinTable = {\n${render(await debugProxyPins())}\n};\n// END GENERATED`,
+  );
 }
 
 main().catch((err) => {
