@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ConsumerExports } from "../../api-consumer/src/extension.js";
+import { samePath } from "../../../src/host/apiImpl.js";
 
 const CONSUMER = "placeholder-test.csharp-language-server-api-consumer";
 const SERVER = "placeholder.csharp-language-server";
@@ -451,7 +452,9 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
   await step("openProjects loads loose projects instead of the solution", async () => {
     await withTimeout(consumer.openProjects([paths.app]), 5 * MIN, "openProjects");
     const status = consumer.status();
-    assert(status.solution === undefined && JSON.stringify(status.projects) === JSON.stringify([paths.app]), JSON.stringify(status));
+    // On Windows the server's paths come with VS Code's spelling: the drive letter in lower case.
+    const loaded = status.projects ?? [];
+    assert(status.solution === undefined && loaded.length === 1 && samePath(loaded[0], paths.app, process.platform), JSON.stringify(status));
   });
 
   await step("awaitSolutionChoice loads nothing until openSolution", async () => {

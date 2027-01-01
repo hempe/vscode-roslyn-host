@@ -9,6 +9,7 @@
 import * as vscode from "vscode";
 import { InsertTextFormat, InsertTextMode, LanguageClient } from "vscode-languageclient/node";
 import { HtmlDocument, HtmlDocumentManager } from "./htmlDocumentManager.js";
+import { toProtocolUri } from "../protocolUri.js";
 import {
   documentExtent,
   sanitizeTextEdits,
@@ -251,7 +252,7 @@ function rewriteHover(hover: vscode.Hover): { contents: { kind: "markdown"; valu
 }
 
 function rewriteLocations(locations: vscode.Location[]): Array<{ uri: string; range: Range }> {
-  return locations.map((loc) => ({ uri: loc.uri.toString(), range: toRange(loc.range) }));
+  return locations.map((loc) => ({ uri: toProtocolUri(loc.uri), range: toRange(loc.range) }));
 }
 
 function rewriteSignatureHelp(help: vscode.SignatureHelp): unknown {

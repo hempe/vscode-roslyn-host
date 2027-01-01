@@ -18,4 +18,23 @@ describe("toProtocolUri", () => {
     const encoded = "file:///home/me/C%23%20Solution%20Explorer/App.cs";
     assert.equal(toProtocolUri(uri("file", encoded, "file:///home/me/C# Solution Explorer/App.cs")), encoded);
   });
+
+  it("writes a Windows drive letter's colon as such, as Microsoft's C# extension does", () => {
+    // VS Code's Uri.file("C:\\ws\\App\\Program.cs").toString(). System.Uri reads "c%3A" as a folder
+    // ("/c:/ws/..."), so the server never matched the document to its project.
+    const encoded = "file:///c%3A/Users/RUNNER~1/ws/App/Program.cs";
+    assert.equal(toProtocolUri(uri("file", encoded, "file:///c:/Users/RUNNER~1/ws/App/Program.cs")), "file:///c:/Users/RUNNER~1/ws/App/Program.cs");
+  });
+
+  it("keeps the rest of a Windows path encoded: spaces and '#'", () => {
+    const encoded = "file:///d%3A/My%20Projects/C%23%20Solution%20Explorer/App.cs";
+    assert.equal(toProtocolUri(uri("file", encoded, "file:///d:/My Projects/C%23 Solution Explorer/App.cs")), "file:///d:/My%20Projects/C%23%20Solution%20Explorer/App.cs");
+  });
+
+  it("leaves a '%3A' that is not a drive letter alone", () => {
+    const encoded = "file:///home/me/a%3Ab/App.cs";
+    assert.equal(toProtocolUri(uri("file", encoded, "file:///home/me/a:b/App.cs")), encoded);
+    const unc = "file://server/c%3A/App.cs";
+    assert.equal(toProtocolUri(uri("file", unc, "file://server/c:/App.cs")), unc);
+  });
 });
