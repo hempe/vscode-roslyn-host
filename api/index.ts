@@ -41,6 +41,15 @@ export interface ServerStatus {
   projects?: string[];
   /** What it is doing ("Loading solution…", "Restoring…"); gone when the projects are loaded. */
   activity?: string;
+  /**
+   * Set while the server runs `dotnet restore` by itself (a project that was never restored, or the
+   * solution when several projects need it; the host's `restore` hook is not asked for those): the
+   * project or solution files it restores, absolute paths (the name the server gave for one it did not
+   * load, such as its own project for loose files). Empty until the server names the first. Absent
+   * when it restores nothing. `activity` has the server's text meanwhile. The server starts it right
+   * after the projects have loaded, so it can begin just after `activity` went away.
+   */
+  restoring?: string[];
   /** In the `msExtConflict` phase: the extension that runs its own C# language server. */
   conflictWith?: { id: string; name: string };
   /** Why the server is off or failed. */
@@ -142,15 +151,16 @@ export interface CSharpLanguageServerApi {
   readonly apiVersion: 1;
 
   /**
-   * Loads this solution (.sln or .slnx) into the server instead of what it loaded before, restarting
-   * it when it had loaded something else.
+   * Loads this solution (.sln or .slnx) or solution filter (.slnf) into the server instead of what it
+   * loaded before, restarting it when it had loaded something else. A filter loads only the projects it
+   * lists (the server reads it); `status.solution` is then the .slnf.
    *
    * Resolves once the server has opened it (`status.solution` is the file; the projects may still be
    * loading, see `status.activity`), or at once while the server is off (`disabled`, `msExtConflict`,
    * `stopped`, `failed`): it then loads the solution when it starts. A first start downloads the server
    * (about 55 MB), so the promise can take a while; it has no time limit of its own.
    *
-   * Rejects when the file is not a .sln/.slnx or does not exist, or when the user's
+   * Rejects when the file is not a .sln/.slnx/.slnf or does not exist, or when the user's
    * `csharpLanguageServer.server.loadMode` setting never loads a solution (`projects`, `openProjects`).
    */
   openSolution(solutionFile: string): Promise<void>;

@@ -136,7 +136,8 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
 
     async openSolution(solutionFile) {
       const file = path.resolve(solutionFile);
-      requireFile(file, /\.slnx?$/i, "a .sln or .slnx file");
+      // A solution filter goes to the server as it is: its solution/open reads the filter.
+      requireFile(file, /\.sln[xf]?$/i, "a .sln, .slnx or .slnf file");
       requireMode(["auto", "solution"], "a solution");
       if (hostSolution() !== file) {
         setHostSolution(file);
@@ -292,6 +293,7 @@ function copy(status: ServerStatus): ServerStatus {
   return {
     ...status,
     projects: status.projects ? [...status.projects] : undefined,
+    restoring: status.restoring ? [...status.restoring] : undefined,
     razor: status.razor ? { ...status.razor } : undefined,
     conflictWith: status.conflictWith ? { ...status.conflictWith } : undefined,
     serverExtensions: status.serverExtensions ? [...status.serverExtensions] : undefined,

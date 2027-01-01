@@ -93,7 +93,7 @@ test("other languages and options without a setting keep the server's default", 
 test("every live setting group exists in the manifest", () => {
   const manifest = readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8");
   for (const group of LIVE_SETTINGS) {
-    assert.ok(manifest.includes(`"${LANGUAGE_SERVER_SECTION}.${group}.`), group);
+    assert.ok(manifest.includes(`"${LANGUAGE_SERVER_SECTION}.${group}.`) || manifest.includes(`"${LANGUAGE_SERVER_SECTION}.${group}":`), group);
   }
 });
 
@@ -191,4 +191,81 @@ test("Razor follows the single settings too", () => {
   const [b2, a2] = name.split("|");
   assert.equal(keepRazorInlayHint(2, b2 + a2, b2.length, settings(), set({ "dotnet.inlayHints.enableInlayHintsForOtherParameters": true })), true);
   assert.equal(keepRazorInlayHint(2, "F(1)", 2, settings(), set({ [ours("enableInlayHintsForParameters")]: false })), false);
+});
+
+// Diagnostics scope: the server has one for analyzers and one for the compiler. Ours sets both;
+// Microsoft's two names count each for its own when ours is not set. Never fullSolution by default.
+
+const scopeOf = (kind: "analyzer" | "compiler", set: Record<string, unknown> = {}, values?: Record<string, unknown>) =>
+  resolveServerOption(`csharp|background_analysis.dotnet_${kind}_diagnostics_scope`, settings(values), explicit(set));
+const OURS_SCOPE = `${LANGUAGE_SERVER_SECTION}.diagnosticsScope`;
+const MS_ANALYZER = "dotnet.backgroundAnalysis.analyzerDiagnosticsScope";
+const MS_COMPILER = "dotnet.backgroundAnalysis.compilerDiagnosticsScope";
+
+test("diagnostics scope: open files by default, for analyzers and the compiler", () => {
+  assert.equal(scopeOf("analyzer"), "openFiles");
+  assert.equal(scopeOf("compiler"), "openFiles");
+});
+
+test("diagnostics scope: Microsoft's two settings count, each for its own scope", () => {
+  assert.equal(scopeOf("analyzer", { [MS_ANALYZER]: "fullSolution" }), "fullSolution");
+  assert.equal(scopeOf("compiler", { [MS_ANALYZER]: "fullSolution" }), "openFiles");
+  assert.equal(scopeOf("compiler", { [MS_COMPILER]: "none" }), "none");
+  assert.equal(scopeOf("analyzer", { [MS_COMPILER]: "none" }), "openFiles");
+});
+
+test("diagnostics scope: ours, where set, wins over Microsoft's for both", () => {
+  const set = { [OURS_SCOPE]: "openFiles", [MS_ANALYZER]: "fullSolution", [MS_COMPILER]: "fullSolution" };
+  assert.equal(scopeOf("analyzer", set, { diagnosticsScope: "openFiles" }), "openFiles");
+  assert.equal(scopeOf("compiler", set, { diagnosticsScope: "openFiles" }), "openFiles");
+  assert.equal(scopeOf("compiler", { [OURS_SCOPE]: "none" }, { diagnosticsScope: "none" }), "none");
+});
+
+test("diagnostics scope: a value the server does not know does not count", () => {
+  assert.equal(scopeOf("analyzer", { [MS_ANALYZER]: "everything" }), "openFiles");
+  assert.equal(scopeOf("compiler", { [MS_COMPILER]: 3 }), "openFiles");
+  assert.equal(scopeOf("compiler", { [OURS_SCOPE]: "default", [MS_COMPILER]: "none" }), "none");
+});
+
+// Projects loaded on demand: the server (5.15) loads the project of any file it opens that no loaded
+// project has, walking up from the file's folder (OnDemandProjectLoader), unless told otherwise. Its
+// own default is on; Microsoft's C# extension answers off (`dotnet.projects.loadOnDemand`). Off here
+// too: a project the host left out (unloaded, or outside a solution filter) stays out.
+
+const onDemand = (set: Record<string, unknown> = {}, values?: Record<string, unknown>) =>
+  resolveServerOption("projects.dotnet_load_on_demand", settings(values), explicit(set));
+
+test("projects are not loaded on demand by default", () => {
+  assert.equal(onDemand(), false);
+  assert.equal(onDemand({}, { loadMode: "solution" }), false);
+});
+
+test("loadMode openProjects loads the projects of files opened later on demand", () => {
+  assert.equal(onDemand({}, { loadMode: "openProjects" }), true);
+});
+
+test("on-demand loading: ours where set, else Microsoft's name", () => {
+  assert.equal(onDemand({ [`${LANGUAGE_SERVER_SECTION}.loadProjectsOnDemand`]: true }), true);
+  assert.equal(onDemand({ "dotnet.projects.loadOnDemand": true }), true);
+  assert.equal(onDemand({ [`${LANGUAGE_SERVER_SECTION}.loadProjectsOnDemand`]: false, "dotnet.projects.loadOnDemand": true }), false);
+  assert.equal(onDemand({ [`${LANGUAGE_SERVER_SECTION}.loadProjectsOnDemand`]: false }, { loadMode: "openProjects" }), false);
+  assert.equal(onDemand({ "dotnet.projects.loadOnDemand": "yes" }), false);
+});
+
+test("loose files get no semantic errors when it is unclear they are a program, as with Microsoft's defaults", () => {
+  const ambiguous = (set: Record<string, unknown> = {}) =>
+    resolveServerOption("projects.dotnet_enable_file_based_programs_when_ambiguous", settings(), explicit(set));
+  assert.equal(ambiguous(), false);
+  assert.equal(ambiguous({ "dotnet.projects.enableFileBasedProgramsWhenAmbiguous": true }), true);
+});
+
+test("the on-demand setting is in the manifest, with no default (unset follows loadMode)", () => {
+  const manifest = JSON.parse(readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8")) as {
+    contributes: { configuration: { properties: Record<string, { type?: string; default?: unknown }> }[] };
+  };
+  const props = Object.assign({}, ...manifest.contributes.configuration.map((c) => c.properties)) as Record<string, { type?: string; default?: unknown }>;
+  const prop = props[`${LANGUAGE_SERVER_SECTION}.loadProjectsOnDemand`];
+  assert.equal(prop?.type, "boolean");
+  assert.equal(prop.default, undefined);
+  assert.equal(props[`${LANGUAGE_SERVER_SECTION}.diagnosticsScope`]?.default, "openFiles");
 });

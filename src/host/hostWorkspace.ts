@@ -141,10 +141,15 @@ export async function hostFiles(globs: readonly string[]): Promise<readonly stri
 }
 
 /**
- * The project files a .sln or .slnx names, resolved against the solution's folder. Enough for the
- * restore check; solution folders and other items are skipped.
+ * The project files a .sln, .slnx or .slnf names, resolved against the solution's folder. Enough for
+ * the restore check; solution folders and other items are skipped. A solution filter (.slnf, JSON)
+ * lists its projects relative to the folder of the solution it names (`solution.path`, relative to the
+ * filter), as MSBuild and Roslyn read it.
  */
 export function projectsInSolution(solutionFile: string, text: string): string[] {
+  if (solutionFile.toLowerCase().endsWith(".slnf")) {
+    return projectsInFilter(solutionFile, text);
+  }
   const dir = path.dirname(solutionFile);
   const found = solutionFile.toLowerCase().endsWith(".slnx")
     ? [...text.matchAll(/<Project\b[^>]*\bPath\s*=\s*"([^"]+)"/gi)].map((m) => m[1])
@@ -152,4 +157,22 @@ export function projectsInSolution(solutionFile: string, text: string): string[]
   return found
     .filter((p) => /\.(cs|fs|vb)proj$/i.test(p))
     .map((p) => path.resolve(dir, p.replace(/\\/g, path.sep)));
+}
+
+function projectsInFilter(filterFile: string, text: string): string[] {
+  let solution: { path?: unknown; projects?: unknown } | undefined;
+  try {
+    // Visual Studio writes the file with a byte order mark.
+    solution = (JSON.parse(text.replace(/^\uFEFF/, "")) as { solution?: { path?: unknown; projects?: unknown } }).solution;
+  } catch {
+    return [];
+  }
+  if (typeof solution?.path !== "string" || !Array.isArray(solution.projects)) {
+    return [];
+  }
+  const native = (p: string) => p.replace(/[\\/]/g, path.sep);
+  const dir = path.dirname(path.resolve(path.dirname(filterFile), native(solution.path)));
+  return solution.projects
+    .filter((p): p is string => typeof p === "string" && /\.(cs|fs|vb)proj$/i.test(p))
+    .map((p) => path.resolve(dir, native(p)));
 }

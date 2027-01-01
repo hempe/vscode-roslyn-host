@@ -126,6 +126,10 @@
             "default": "auto",
             "description": "What the C# language server loads. Referenced projects (ProjectReference) always load automatically regardless of this setting — it only chooses the entry point."
           },
+          "csharpLanguageServer.server.loadProjectsOnDemand": {
+            "type": "boolean",
+            "markdownDescription": "Whether opening a C# file that no loaded project has loads its project: the server walks up from the file's folder to the first project file and loads it, with its references. Unset: on with `loadMode` `openProjects` (files opened later get their projects too), else off, so a project left out of what is loaded (an unloaded project, one outside a solution filter) stays out and its files open as loose files. Microsoft's `dotnet.projects.loadOnDemand` counts when this one is not set. Read by the running server, no restart."
+          },
           "csharpLanguageServer.server.restoreForeignProjects": {
             "type": "string",
             "enum": [
@@ -154,7 +158,7 @@
               "Do not compute background diagnostics; errors appear only while typing in a file."
             ],
             "default": "openFiles",
-            "description": "How widely the C# language server reports diagnostics (errors/warnings). 'fullSolution' analyzes closed files too. This only affects proactive diagnostics — go-to-definition, find-references, and rename already work across closed files whenever their project is loaded."
+            "description": "How widely the C# language server reports diagnostics (errors/warnings), for analyzers and the compiler. 'fullSolution' analyzes closed files too. This only affects proactive diagnostics — go-to-definition, find-references, and rename already work across closed files whenever their project is loaded. While this is not set, Microsoft's dotnet.backgroundAnalysis.analyzerDiagnosticsScope and dotnet.backgroundAnalysis.compilerDiagnosticsScope count, each for its own scope."
           },
           "csharpLanguageServer.server.reportInformationAsHint": {
             "type": "boolean",

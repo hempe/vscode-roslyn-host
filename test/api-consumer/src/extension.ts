@@ -31,6 +31,8 @@ export interface ConsumerExports {
   hostCalls: string[];
   /** What the server loaded, in order: "solution <file>", "projects <a>,<b>", "awaiting". */
   loads: string[];
+  /** Every `status.restoring` seen that named files (the server's own restores), in order. */
+  restoring: string[][];
   apiVersion(): number;
   openSolution(file: string): Promise<void>;
   openProjects(files: string[]): Promise<void>;
@@ -80,6 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
   const phases: string[] = [];
   const debuggerPhases: string[] = [];
   const loads: string[] = [];
+  const restoring: string[][] = [];
   const recordLoad = (status: ServerStatus) => {
     const load = status.solution
       ? `solution ${status.solution}`
@@ -97,6 +100,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
       api.onDidChangeStatus((status) => {
         phases.push(status.phase);
         recordLoad(status);
+        if (status.restoring?.length && restoring.at(-1)?.join() !== status.restoring.join()) {
+          restoring.push(status.restoring);
+        }
       }),
     ),
     use("onDidChangeDebuggerStatus", () => api.onDidChangeDebuggerStatus((status) => debuggerPhases.push(status.phase))),
@@ -131,6 +137,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     debuggerPhases,
     hostCalls,
     loads,
+    restoring,
     apiVersion: () => use("apiVersion", () => api.apiVersion),
     openSolution: (file) => use("openSolution", () => api.openSolution(file)),
     openProjects: (files) => use("openProjects", () => api.openProjects(files)),

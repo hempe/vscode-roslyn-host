@@ -47,6 +47,31 @@ describe("projectsInSolution", () => {
   });
 });
 
+describe("projectsInSolution of a solution filter (.slnf)", () => {
+  it("reads the filter's projects, relative to the folder of the solution it names", () => {
+    const slnf = JSON.stringify({
+      solution: {
+        path: "..\\Big.slnx",
+        projects: ["src\\App\\App.csproj", "tests/App.Tests/App.Tests.csproj", "docs/readme.md"],
+      },
+    });
+    assert.deepEqual(projectsInSolution(path.join(root, "filters", "App.slnf"), slnf), [
+      path.join(root, "src", "App", "App.csproj"),
+      path.join(root, "tests", "App.Tests", "App.Tests.csproj"),
+    ]);
+  });
+
+  it("reads a filter written with a byte order mark, as Visual Studio writes it", () => {
+    const slnf = "\uFEFF" + JSON.stringify({ solution: { path: "A.sln", projects: ["App/App.csproj"] } });
+    assert.deepEqual(projectsInSolution(path.join(root, "A.slnf"), slnf), [path.join(root, "App", "App.csproj")]);
+  });
+
+  it("reads nothing from a filter that is not valid JSON or has no projects", () => {
+    assert.deepEqual(projectsInSolution(path.join(root, "A.slnf"), "{ not json"), []);
+    assert.deepEqual(projectsInSolution(path.join(root, "A.slnf"), JSON.stringify({ solution: { path: "A.sln" } })), []);
+  });
+});
+
 describe("host workspace", () => {
   it("holds either a solution or loose projects, and says when it changes", () => {
     let changes = 0;

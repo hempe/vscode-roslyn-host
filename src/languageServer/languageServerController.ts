@@ -48,6 +48,9 @@ import { ServerStateStore } from "./serverState.js";
 import { Conflict, conflictDetail, dependsOn, findConflict } from "./conflicts.js";
 import { EXTENSION_ID } from "./formatterContribution.js";
 import { whileRunning } from "./whileRunning.js";
+import { createdOnce } from "./createdOnce.js";
+import { TESTS_OUTPUT_CHANNEL } from "./runTests.js";
+import { followServerRestores, hostRestoreCandidates } from "./restoreProgress.js";
 import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
 /**
@@ -105,7 +108,10 @@ export class LanguageServerController {
     // Global commands the server's CodeLens/completions/code-actions invoke. Registered only while the
     // server runs: the C# extensions register the same ids, and the second registration throws. They
     // resolve the current client lazily since it is recreated on every restart.
-    this.context.subscriptions.push(whileRunning(state, () => registerServerCommands(() => this.client, this.output)));
+    // The test runs' output channel outlives them: created on the first run, not per server start.
+    const testsOutput = createdOnce(() => vscode.window.createOutputChannel(TESTS_OUTPUT_CHANNEL));
+    this.context.subscriptions.push(testsOutput);
+    this.context.subscriptions.push(whileRunning(state, () => registerServerCommands(() => this.client, this.output, testsOutput.get)));
     this.context.subscriptions.push(this.watchNewComponents());
     this.restoreCheck = new RestoreCheck({ state, output, restartServer: () => this.restart() });
   }
@@ -456,7 +462,14 @@ export class LanguageServerController {
     const generation = ++this.generation;
     this.launchedConfiguration = getBuildConfiguration();
     this.launchedExtensions = [...(this.extras.serverExtensions?.() ?? [])];
-    const client = createLanguageClient(
+    // The restore the server runs by itself shows in the status (`restoring`); see restoreProgress.ts.
+    const restores = followServerRestores(
+      this.state,
+      () => (this.client === client && client.isRunning() ? { sendRequest: (method: string) => client.sendRequest(method) } : undefined),
+      () => generation === this.generation,
+      hostRestoreCandidates,
+    );
+    const client: LanguageClient = createLanguageClient(
       server,
       logLevel,
       logDir,
@@ -464,7 +477,11 @@ export class LanguageServerController {
       this.launchedConfiguration,
       razor,
       () => this.handleCrash(generation),
-      { extensions: this.launchedExtensions, beforeRequest: this.extras.beforeRequest },
+      {
+        extensions: this.launchedExtensions,
+        beforeRequest: this.extras.beforeRequest,
+        onWorkDoneProgress: (token, value) => restores.handle(token, value),
+      },
     );
     this.client = client;
     await client.start();

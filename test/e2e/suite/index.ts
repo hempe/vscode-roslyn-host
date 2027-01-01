@@ -11,7 +11,7 @@
 //             shows locals, and Stop ends the app, the proxy and the browser
 // Results go to CSLS_RESULTS as JSON; a failed step fails the run.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -116,6 +116,24 @@ function setUserSetting(key: string, value: unknown): void {
     settings[key] = value;
   }
   writeFileSync(file, JSON.stringify(settings, null, 2));
+}
+
+/** The log files VS Code keeps of the "C# Tests (Language Server)" output channels made in this profile. */
+function testsOutputChannels(): string[] {
+  const logs = path.join(path.dirname(path.dirname(process.env.CSLS_USER_SETTINGS!)), "logs");
+  return readdirSync(logs, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith("-C# Tests (Language Server).log"));
+}
+
+interface ProjectContext {
+  _vs_label: string;
+  _vs_is_miscellaneous?: boolean;
+}
+
+async function projectContexts(consumer: ConsumerExports, uri: vscode.Uri): Promise<ProjectContext[] | undefined> {
+  const list = (await consumer.sendServerRequest("textDocument/_vs_getProjectContexts", { _vs_textDocument: { uri: uri.toString() } })) as
+    | { _vs_projectContexts?: ProjectContext[] }
+    | undefined;
+  return list?._vs_projectContexts?.length ? list._vs_projectContexts : undefined;
 }
 
 const codeOf = (d: vscode.Diagnostic) => String(typeof d.code === "object" ? d.code.value : d.code);
@@ -239,6 +257,24 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     },
     { critical: true },
   );
+
+  await step("the server's own restore of the never-restored projects shows in status.restoring, and goes at the end", async () => {
+    // Multi and Web were never restored: the server restores the solution by itself (one dotnet restore
+    // instead of one per project) and says so only through its progress. It starts right after the
+    // projects have loaded (the step before may have ended just before it).
+    await waitFor("the solution in status.restoring", 2 * MIN, () =>
+      consumer.restoring.some((files) => files.some((f) => samePath(f, paths.sln, process.platform))) ? true : undefined,
+    );
+    const status = await consumer.waitForStatus((s) => s.phase === "running" && s.restoring === undefined, 2 * MIN, "the restore to end");
+    assert(!status.activity, `activity: ${status.activity}`);
+    return JSON.stringify(consumer.restoring);
+  });
+
+  await step("a test run's output channel is made once (here by a Run Test without a document)", async () => {
+    await vscode.commands.executeCommand("dotnet.test.run", {});
+    const channels = await waitFor("the channel's log file", 30_000, () => (testsOutputChannels().length > 0 ? testsOutputChannels() : undefined));
+    assert(channels.length === 1, channels.join(", "));
+  });
 
   await serverExtension(consumer, paths);
 
@@ -515,6 +551,61 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     assert(consumer.status().solution === paths.sln, JSON.stringify(consumer.status()));
   });
 
+  await step("openSolution loads a solution filter (.slnf): only its projects; a file of a project it leaves out is not loaded on demand", async () => {
+    const filter = path.join(path.dirname(paths.sln), "AppOnly.slnf");
+    writeFileSync(filter, JSON.stringify({ solution: { path: "Fixture.slnx", projects: ["App\\App.csproj"] } }, null, 2));
+    await withTimeout(consumer.openSolution(filter), 5 * MIN, "openSolution of the filter");
+    assert(consumer.status().solution === filter, JSON.stringify(consumer.status()));
+    await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the filter's projects to load");
+    const loaded = () => consumer.sendServerRequest("workspace/_roslyn_restorableProjects", undefined) as Promise<string[]>;
+    assert(JSON.stringify(await loaded()) === JSON.stringify([paths.app]), `loaded: ${JSON.stringify(await loaded())}`);
+    // A request about a file outside the loaded projects waits for the server's on-demand load, when
+    // that is on: its answer says whether the project was loaded.
+    const shared = await vscode.workspace.openTextDocument(paths.shared);
+    await vscode.window.showTextDocument(shared);
+    const contexts = await waitFor("the project contexts of Shared.cs", 2 * MIN, () => projectContexts(consumer, shared.uri));
+    assert(contexts.every((c) => c._vs_is_miscellaneous), `contexts: ${JSON.stringify(contexts)}`);
+    assert(!(await loaded()).some((p) => samePath(p, path.join(path.dirname(paths.sln), "Multi", "Multi.csproj"), process.platform)), `loaded: ${JSON.stringify(await loaded())}`);
+    return `${path.basename(filter)}: ${(await loaded()).map((p) => path.basename(p)).join(", ")}; Shared.cs: ${contexts.map((c) => c._vs_label).join(", ")}`;
+  });
+
+  await step("loadProjectsOnDemand (no restart): the same file now loads its project", async () => {
+    const key = "csharpLanguageServer.server.loadProjectsOnDemand";
+    const before = consumer.phases.length;
+    const shared = vscode.workspace.textDocuments.find((d) => samePath(d.uri.fsPath, paths.shared, process.platform));
+    assert(shared, "Shared.cs is not open");
+    try {
+      await vscode.workspace.getConfiguration().update(key, true, vscode.ConfigurationTarget.Global);
+      const contexts = await waitFor("a Multi context for Shared.cs", 3 * MIN, async () => {
+        const found = await projectContexts(consumer, shared.uri);
+        return found?.some((c) => !c._vs_is_miscellaneous && c._vs_label.startsWith("Multi")) ? found : undefined;
+      });
+      assert(!consumer.phases.slice(before).includes("restarting"), `restarted: ${consumer.phases.slice(before).join(" > ")}`);
+      return contexts.map((c) => c._vs_label).join(", ");
+    } finally {
+      await vscode.workspace.getConfiguration().update(key, undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution of the solution again");
+      await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the solution to load again");
+    }
+  });
+
+  await step("Microsoft's compilerDiagnosticsScope fullSolution reports the error of a file nobody opened", async () => {
+    const closed = path.join(path.dirname(paths.app), "Closed.cs");
+    const microsoft = "dotnet.backgroundAnalysis.compilerDiagnosticsScope";
+    const cs0029 = () => vscode.languages.getDiagnostics(vscode.Uri.file(closed)).find((d) => codeOf(d) === "CS0029");
+    writeFileSync(closed, "namespace App;\n\ninternal static class Closed\n{\n    internal static int Number = \"text\";\n}\n");
+    try {
+      assert(!cs0029(), "CS0029 before the setting");
+      setUserSetting(microsoft, "fullSolution");
+      const found = await waitFor("CS0029 in the closed Closed.cs", 3 * MIN, cs0029);
+      return `${codeOf(found)} line ${found.range.start.line + 1}: ${found.message}`;
+    } finally {
+      setUserSetting(microsoft, undefined);
+      rmSync(closed, { force: true });
+    }
+  });
+
   await step("copySettings copies an old setting to ours once, and refuses a setting that is not ours", async () => {
     // codeLens.* is read live by the server: no restart.
     const move = { from: "apiConsumerOld.languageServer.codeLensReferences", to: "csharpLanguageServer.server.codeLens.references" };
@@ -572,6 +663,13 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       rmSync(file, { force: true });
     }
+  });
+
+  await step("one output channel for test runs after all these server restarts", async () => {
+    const restarts = consumer.phases.filter((p, i) => p === "restarting" && consumer.phases[i - 1] !== "restarting").length;
+    const channels = testsOutputChannels();
+    assert(channels.length === 1, `${channels.length} channels after ${restarts} restarts: ${channels.join(", ")}`);
+    return `${restarts} restarts`;
   });
 
   await step("the consumer called every member of the API", async () => {

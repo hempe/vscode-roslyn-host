@@ -48,7 +48,7 @@ describe("the extension's own identity", () => {
   it("contributes the settings the code reads, and no others", () => {
     const keys = manifest.contributes.configuration.flatMap((c) => Object.keys(c.properties)).sort();
     const server = [
-      "enabled", "version", "serverPath", "logLevel", "loadMode", "restoreForeignProjects", "diagnosticsScope",
+      "enabled", "version", "serverPath", "logLevel", "loadMode", "loadProjectsOnDemand", "restoreForeignProjects", "diagnosticsScope",
       "reportInformationAsHint", "inlayHints.parameterNames", "inlayHints.types", ...INLAY_HINT_SETTINGS.map((s) => s.key),
       "codeLens.references", "codeLens.tests",
       "navigation.decompiledSources", "navigation.sourceLinkAndEmbeddedSources", "formatting.sortUsings", "razor.enabled",

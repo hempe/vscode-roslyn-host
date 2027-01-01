@@ -100,6 +100,17 @@ up as a pull request with its test, once it is ready.
 | --- | --- | --- |
 | `0001-Find-the-runInTerminal-debuggee-by-a-startup-diagnos.patch` | `console: integratedTerminal` in VS Code: VS Code answers `runInTerminal` with only the shell's process id (microsoft/vscode#61640), so SharpDbg refused the launch and the program waited in the terminal, suspended. The debugger now gives the program a diagnostic port of its own (`DOTNET_DiagnosticPorts=<port>,connect,suspend`), the runtime names its process there, and the debugger attaches and resumes it. From the SharpDbg probe (agent `sharpdbg`, 2027-01-01) | its test `LaunchTests.IntegratedTerminal_ClientReportsOnlyTheShellProcessId_StopsAtEntry`; here the DAP check "runInTerminal (integratedTerminal)" (VS Code's answer) and the e2e step "F5 in the integrated terminal stops at a breakpoint (sharpdbg)" |
 
+## Branch `gaps2` (what Shinobi .NET Studio's host-only run found)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 95f1870 | Fix: Microsoft's `dotnet.backgroundAnalysis.analyzerDiagnosticsScope` / `.compilerDiagnosticsScope` count (each for its own scope) while ours is not set; `projects.dotnet_load_on_demand` answered off (the server's default is on: opening a file of a project left out of the solution loaded it), on in `loadMode` `openProjects`; `..._when_ambiguous` answered with Microsoft's default | `src/languageServer/serverConfiguration.ts` (the setting `loadProjectsOnDemand` in `package.json`: his namespace on his side) |
+| 1e1b2de | Fix: one "C# Tests (Language Server)" output channel, not one per server start (new: `createdOnce.ts`) | `src/languageServer/runTests.ts`, `roslynClient.ts`, `languageServerController.ts` |
+| fca1ca5 | Seam: `ServerStatus.restoring`; `ClientExtras.onWorkDoneProgress` from the client's `handleWorkDoneProgress` middleware | `src/languageServer/serverState.ts`, `roslynClient.ts` |
+| fd37b7b | Seam: the controller feeds each client's progress to the restore follower (new: `restoreProgress.ts`, which imports `src/host/hostWorkspace.ts`: his version would read his solution model) | `src/languageServer/languageServerController.ts` |
+
+Not for him: `.slnf` in `openSolution` and `projectsInSolution` (`src/host/`), the API's `status.restoring`.
+
 ## Problems in tools under us (not posted)
 
 Found while working here. Nothing is posted anywhere; each needs a fix and proof before it goes up.
