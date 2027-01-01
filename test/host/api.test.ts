@@ -199,9 +199,20 @@ describe("api basics", () => {
 });
 
 describe("openSolution", () => {
-  it("rejects a file that is not a .sln or .slnx", async () => {
+  it("rejects a file that is not a .sln, .slnx or .slnf", async () => {
     const api = createApi(fakeServer({ phase: "running" }).deps);
-    await assert.rejects(api.openSolution(app), /\.sln or \.slnx/);
+    await assert.rejects(api.openSolution(app), /\.sln, \.slnx or \.slnf/);
+  });
+
+  it("loads a solution filter (.slnf) as it is: the server reads the filter, status.solution is the .slnf", async () => {
+    const filter = path.join(root, "App.slnf");
+    const server = fakeServer({ phase: "running", solution: sln }, { files: [sln, filter, app] });
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await api.openSolution(filter);
+    assert.equal(hostSolution(), filter);
+    assert.equal(api.status.solution, filter);
+    assert.deepEqual(server.calls, ["restart"]);
   });
 
   it("rejects a solution that does not exist", async () => {

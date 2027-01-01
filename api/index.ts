@@ -140,15 +140,16 @@ export interface CSharpLanguageServerApi {
   readonly apiVersion: 1;
 
   /**
-   * Loads this solution (.sln or .slnx) into the server instead of what it loaded before, restarting
-   * it when it had loaded something else.
+   * Loads this solution (.sln or .slnx) or solution filter (.slnf) into the server instead of what it
+   * loaded before, restarting it when it had loaded something else. A filter loads only the projects it
+   * lists (the server reads it); `status.solution` is then the .slnf.
    *
    * Resolves once the server has opened it (`status.solution` is the file; the projects may still be
    * loading, see `status.activity`), or at once while the server is off (`disabled`, `msExtConflict`,
    * `stopped`, `failed`): it then loads the solution when it starts. A first start downloads the server
    * (about 55 MB), so the promise can take a while; it has no time limit of its own.
    *
-   * Rejects when the file is not a .sln/.slnx or does not exist, or when the user's
+   * Rejects when the file is not a .sln/.slnx/.slnf or does not exist, or when the user's
    * `csharpLanguageServer.server.loadMode` setting never loads a solution (`projects`, `openProjects`).
    */
   openSolution(solutionFile: string): Promise<void>;
