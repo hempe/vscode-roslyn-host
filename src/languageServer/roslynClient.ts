@@ -558,5 +558,5 @@ async function findFiles(globs: string[]): Promise<string[]> {
 }
 
 const depth = (p: string): number => p.split(/[\\/]/).length;
-const toUri = (fsPath: string): string => vscode.Uri.file(fsPath).toString();
+const toUri = (fsPath: string): string => toProtocolUri(vscode.Uri.file(fsPath));
 const toFsPath = (p: string): string => (p.startsWith("file:") ? vscode.Uri.parse(p).fsPath : p);
