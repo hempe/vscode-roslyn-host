@@ -24,7 +24,7 @@ export const SHARPDBG_COMMIT = "c4a7c53c4435cce9bc47d6842ea51bb9268d8a23";
  * on that commit. Bump `p<n>` whenever scripts/sharpdbg/patches or the locks change: a new name is a
  * new release asset and a new pin.
  */
-export const SHARPDBG_VERSION = "0.1.22-c4a7c53-p1";
+export const SHARPDBG_VERSION = "0.1.22-c4a7c53-p2";
 
 /** The lowest Microsoft.NETCore.App major the build runs on (its TFM is net11.0, `rollForward: Major`). */
 export const SHARPDBG_RUNTIME_MAJOR = 11;

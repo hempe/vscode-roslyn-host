@@ -311,6 +311,63 @@
             "type": "boolean",
             "default": false,
             "description": "Write the debugger's own log: netcoredbg's next to its executable, SharpDbg's into this extension's log folder (Developer: Open Extension Logs Folder). Only useful when diagnosing debugger problems."
+          },
+          "csharpLanguageServer.debug.justMyCode": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "Debug only your own code: stepping skips framework and package code, and exceptions stop where your code is involved. Turn it off to step into .NET and NuGet packages: SharpDbg then downloads their symbols (see `#csharpLanguageServer.debug.symbolOptions.searchMicrosoftSymbolServer#`) and shows their source through Source Link, or decompiled code when there is none. Microsoft's C# extension's setting of the same name (`csharp.debug.justMyCode`) is read when this one is not set; a launch configuration's `justMyCode` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.searchMicrosoftSymbolServer": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "SharpDbg only, with Just My Code off: download the symbols of .NET's own assemblies from Microsoft's symbol server (msdl.microsoft.com) when you step into them, so their real source is shown (fetched through Source Link from GitHub). Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.searchMicrosoftSymbolServer`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.searchNuGetOrgSymbolServer": {
+            "type": "boolean",
+            "default": true,
+            "markdownDescription": "SharpDbg only, with Just My Code off: download the symbols of NuGet packages from nuget.org's symbol server when you step into them. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.searchNuGetOrgSymbolServer`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.searchPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "SharpDbg only: more places to look for symbols, before the two servers above: symbol server URLs (`https://…`, the symbol store protocol, e.g. an Azure DevOps or company symbol server) and folders with `.pdb` files. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.searchPaths`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.cachePath": {
+            "type": "string",
+            "default": "",
+            "markdownDescription": "SharpDbg only: where downloaded symbols and sources are kept. Empty: `~/.dotnet/symbolcache`, the cache `dotnet-symbol` uses too. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.cachePath`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.moduleFilter.mode": {
+            "type": "string",
+            "enum": [
+              "loadAllButExcluded",
+              "loadOnlyIncluded"
+            ],
+            "enumDescriptions": [
+              "Look for the symbols of every module except those in `excludedModules`.",
+              "Look only for the symbols of the modules in `includedModules`."
+            ],
+            "default": "loadAllButExcluded",
+            "markdownDescription": "SharpDbg only: which modules symbols are downloaded for. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.moduleFilter.mode`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.moduleFilter.excludedModules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "SharpDbg only: modules (file names, `*` and `?` allowed, e.g. `Microsoft.*.dll`) whose symbols are not downloaded, in the mode `loadAllButExcluded`. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.moduleFilter.excludedModules`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
+          },
+          "csharpLanguageServer.debug.symbolOptions.moduleFilter.includedModules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "markdownDescription": "SharpDbg only: the modules (file names, `*` and `?` allowed) whose symbols are downloaded, in the mode `loadOnlyIncluded`. Microsoft's C# extension's setting of the same name (`csharp.debug.symbolOptions.moduleFilter.includedModules`) is read when this one is not set; a launch configuration's `symbolOptions` wins over both."
           }
         }
       }
@@ -416,6 +473,59 @@
               "stopAtEntry": {
                 "type": "boolean",
                 "default": false
+              },
+              "justMyCode": {
+                "type": "boolean",
+                "description": "Debug only your own code. Unset: the setting csharpLanguageServer.debug.justMyCode."
+              },
+              "symbolOptions": {
+                "type": "object",
+                "description": "Where SharpDbg downloads symbols for modules without a .pdb next to them (with justMyCode off). Unset: the csharpLanguageServer.debug.symbolOptions settings.",
+                "properties": {
+                  "searchPaths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Symbol server URLs and folders, searched first."
+                  },
+                  "searchMicrosoftSymbolServer": {
+                    "type": "boolean",
+                    "description": "Microsoft's symbol server."
+                  },
+                  "searchNuGetOrgSymbolServer": {
+                    "type": "boolean",
+                    "description": "nuget.org's symbol server."
+                  },
+                  "cachePath": {
+                    "type": "string",
+                    "description": "Where downloads are kept (default ~/.dotnet/symbolcache)."
+                  },
+                  "moduleFilter": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "loadAllButExcluded",
+                          "loadOnlyIncluded"
+                        ]
+                      },
+                      "excludedModules": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "includedModules": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           },
@@ -430,6 +540,59 @@
               "program": {
                 "type": "string",
                 "description": "The process's .dll, for symbols."
+              },
+              "justMyCode": {
+                "type": "boolean",
+                "description": "Debug only your own code. Unset: the setting csharpLanguageServer.debug.justMyCode."
+              },
+              "symbolOptions": {
+                "type": "object",
+                "description": "Where SharpDbg downloads symbols for modules without a .pdb next to them (with justMyCode off). Unset: the csharpLanguageServer.debug.symbolOptions settings.",
+                "properties": {
+                  "searchPaths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Symbol server URLs and folders, searched first."
+                  },
+                  "searchMicrosoftSymbolServer": {
+                    "type": "boolean",
+                    "description": "Microsoft's symbol server."
+                  },
+                  "searchNuGetOrgSymbolServer": {
+                    "type": "boolean",
+                    "description": "nuget.org's symbol server."
+                  },
+                  "cachePath": {
+                    "type": "string",
+                    "description": "Where downloads are kept (default ~/.dotnet/symbolcache)."
+                  },
+                  "moduleFilter": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "loadAllButExcluded",
+                          "loadOnlyIncluded"
+                        ]
+                      },
+                      "excludedModules": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "includedModules": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

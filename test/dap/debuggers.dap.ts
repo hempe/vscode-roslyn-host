@@ -8,6 +8,9 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import * as http from "node:http";
+import * as net from "node:net";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -33,6 +36,9 @@ const KNOWN_GAPS: Record<AdapterName, Record<string, string>> = {
     "exceptions: all, with the message":
       "netcoredbg's \"all\" also stops at a first-chance exception inside the framework at the start (Just My Code on) and at one more rethrow",
     "exceptions: a condition names the type": "netcoredbg also stops at the framework's first-chance exception at the start",
+    "step into framework code (Just My Code off): symbols and Source Link": "netcoredbg downloads no symbols and has no Source Link",
+    "step into a NuGet package: nuget.org symbols and Source Link": "netcoredbg downloads no symbols and has no Source Link",
+    "symbol server silent: decompiled, no hang": "netcoredbg neither downloads symbols nor decompiles",
   },
   sharpdbg: {},
 };
@@ -509,6 +515,126 @@ for (const name of ADAPTERS) {
             client.programs.clear();
           } finally {
             program.kill("SIGKILL");
+          }
+        });
+
+        // --- stepping into .NET and NuGet code (symbol servers, Source Link) -----------------------
+
+        /** A fresh symbol cache for one check, so the download itself is checked. */
+        const freshCache = (label: string): string => {
+          const dir = path.join(WORK, "symbolcache", `${name}-${tfm}-${label}`);
+          fs.rmSync(dir, { recursive: true, force: true });
+          return dir;
+        };
+
+        interface Frame {
+          id: number;
+          name: string;
+          line: number;
+          source?: { path?: string; name?: string; sourceReference?: number; origin?: string; checksums?: { algorithm: string; checksum: string }[] };
+        }
+
+        /** Steps into the call on `line` with these launch options; the top frame, and the text the editor would get for it. */
+        async function stepInto(line: number, launch: object, stopWithinMs = 60_000): Promise<{ client: DapClient; frame: Frame; content: string; ms: number }> {
+          const client = await start({ launch: launchConfig(launch), breakpoints: [{ line }] });
+          const { threadId } = await stopAt(client, line);
+          const started = Date.now();
+          await client.request("stepIn", { threadId });
+          const stop = await client.stopped(stopWithinMs);
+          assert.ok(stop, `no stop within ${stopWithinMs} ms after stepIn; output: ${client.output.slice(-400)}`);
+          const ms = Date.now() - started;
+          const frame = (await client.topFrame(stop.body?.threadId)) as Frame;
+          const reference = frame.source?.sourceReference ?? 0;
+          assert.ok(reference > 0, `no source reference for ${frame.name} (${JSON.stringify(frame.source)}); output: ${client.output.slice(-400)}`);
+          const answer = await client.request("source", { source: frame.source, sourceReference: reference }, 60_000);
+          assert.ok(answer.success, `source: ${answer.message}`);
+          return { client, frame, content: String(answer.body?.content ?? ""), ms };
+        }
+
+        /** The downloaded file in the cache, checked against the checksum the symbols record for it. */
+        function checkDownloaded(cache: string, frame: Frame): string {
+          const checksum = frame.source?.checksums?.[0];
+          assert.equal(checksum?.algorithm, "SHA256", JSON.stringify(frame.source));
+          const fileName = path.basename((frame.source?.path ?? "").replace(/\\/g, "/"));
+          const files = fs.readdirSync(path.join(cache, "src"), { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name === fileName);
+          assert.equal(files.length, 1, `${fileName} in ${cache}/src`);
+          const bytes = fs.readFileSync(path.join(files[0].parentPath, files[0].name));
+          assert.equal(createHash("sha256").update(bytes).digest("hex"), checksum?.checksum.toLowerCase(), "the downloaded source matches the symbols");
+          return path.relative(cache, path.join(files[0].parentPath, files[0].name));
+        }
+
+        check("step into framework code (Just My Code off): symbols and Source Link", async () => {
+          const cache = freshCache("framework");
+          const { client, frame, content, ms } = await stepInto(L().listadd, {
+            justMyCode: false,
+            symbolOptions: { searchMicrosoftSymbolServer: true, searchNuGetOrgSymbolServer: true, cachePath: cache },
+          });
+          assert.match(frame.name, /List<int>\.Add\(/);
+          assert.match(frame.source?.path ?? "", /System[/\\]Collections[/\\]Generic[/\\]List\.cs$/);
+          assert.match(frame.source?.origin ?? "", /^Source Link: https:\/\//);
+          assert.match(content, /public void Add\(T item\)/);
+          assert.match(content.split("\n")[frame.line - 1] ?? "", /\S/, "the stop is on a line with code");
+          assert.match(client.output, /Loaded symbols for 'System\.Private\.CoreLib\.dll' from https:\/\/msdl\.microsoft\.com/);
+          const file = checkDownloaded(cache, frame);
+          return `${frame.name} line ${frame.line} after ${ms} ms; ${file}`;
+        });
+
+        check("step into a NuGet package: nuget.org symbols and Source Link", async () => {
+          const cache = freshCache("package");
+          const { client, frame, content, ms } = await stepInto(L().jsonadd, {
+            justMyCode: false,
+            symbolOptions: { searchMicrosoftSymbolServer: true, searchNuGetOrgSymbolServer: true, cachePath: cache },
+          });
+          assert.match(frame.name, /Newtonsoft\.Json\.dll!Newtonsoft\.Json\.JsonConvert\.SerializeObject\(/);
+          assert.match(frame.source?.origin ?? "", /^Source Link: https:\/\/raw\.githubusercontent\.com\/JamesNK\/Newtonsoft\.Json\//);
+          assert.match(content, /public static string SerializeObject\(object\? value\)/);
+          assert.match(client.output, /Loaded symbols for 'Newtonsoft\.Json\.dll' from https:\/\/symbols\.nuget\.org/);
+          const file = checkDownloaded(cache, frame);
+          return `${frame.name} line ${frame.line} after ${ms} ms; ${file}`;
+        });
+
+        check("symbol server silent: decompiled, no hang", async () => {
+          // Takes connections and never answers, like a server behind a dead proxy.
+          const sockets: net.Socket[] = [];
+          const silent = net.createServer((socket) => void sockets.push(socket));
+          await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+          try {
+            const url = `http://127.0.0.1:${(silent.address() as net.AddressInfo).port}`;
+            const { client, frame, content, ms } = await stepInto(L().jsonadd, {
+              justMyCode: false,
+              symbolOptions: { searchPaths: [url], searchMicrosoftSymbolServer: false, searchNuGetOrgSymbolServer: false, cachePath: freshCache("silent") },
+            });
+            assert.equal(frame.source?.origin, "decompiled");
+            assert.match(frame.name, /JsonConvert\.SerializeObject\(/);
+            assert.match(content, /SerializeObject/);
+            assert.match(client.output, /The symbols for 'Newtonsoft\.Json\.dll' are still downloading/);
+            assert.ok(ms < 45_000, `the stop took ${ms} ms`);
+            return `decompiled ${frame.source?.path} after ${ms} ms`;
+          } finally {
+            sockets.forEach((s) => s.destroy());
+            silent.close();
+          }
+        }, 180_000);
+
+        check("Just My Code on: no symbol search, the step stays in user code", async () => {
+          let requests = 0;
+          const server = http.createServer((_, response) => {
+            requests++;
+            response.writeHead(404).end();
+          });
+          await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+          try {
+            const url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+            const client = await start({
+              launch: launchConfig({ justMyCode: true, symbolOptions: { searchPaths: [url], cachePath: freshCache("jmc") } }),
+              breakpoints: [{ line: L().listadd }],
+            });
+            const { threadId } = await stopAt(client, L().listadd);
+            await client.request("stepIn", { threadId });
+            await stopAt(client, L().jsonadd, "the next line of Main");
+            assert.equal(requests, 0, "a symbol server was asked");
+          } finally {
+            server.close();
           }
         });
 

@@ -385,9 +385,99 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     if (debuggerName === "sharpdbg") {
       await step("F5 in the integrated terminal stops at a breakpoint (sharpdbg)", () => f5ToBreakpoint(debuggerName, { console: "integratedTerminal" }));
       await step("a hit count of 2 stops at the second hit (sharpdbg)", () => f5ToBreakpoint(debuggerName, { hitCondition: "2" }));
+      await step("Step Into List.Add with Just My Code off opens its source from Source Link (sharpdbg)", () => stepIntoFramework());
     }
   }
   await vscode.workspace.getConfiguration("csharpLanguageServer.debug").update("debugger", undefined, vscode.ConfigurationTarget.Global);
+
+  /**
+   * The setting debug.justMyCode off (the configuration does not say), a breakpoint on `numbers.Add(count)`,
+   * then Step Into as the user does: the editor shows List<T>'s source, fetched through Source Link with the
+   * symbols from Microsoft's symbol server (the default settings), on the line of the stop.
+   */
+  async function stepIntoFramework(): Promise<string> {
+    const debugSettings = vscode.workspace.getConfiguration("csharpLanguageServer.debug");
+    await debugSettings.update("debugger", "sharpdbg", vscode.ConfigurationTarget.Global);
+    await debugSettings.update("justMyCode", false, vscode.ConfigurationTarget.Global);
+    await debugSettings.update("logging", true, vscode.ConfigurationTarget.Global);
+    const type = consumer.debugType();
+    const text = (await vscode.workspace.openTextDocument(paths.program)).getText().split("\n");
+    const line = text.findIndex((l) => l.includes("// STEP INTO"));
+    const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(paths.program), new vscode.Position(line, 0)));
+    vscode.debug.addBreakpoints([breakpoint]);
+    const stops: { threadId: number; reason: string }[] = [];
+    let next: (() => void) | undefined;
+    const tracker = vscode.debug.registerDebugAdapterTrackerFactory(type, {
+      createDebugAdapterTracker: () => ({
+        onDidSendMessage: (m: { type: string; event?: string; body?: { threadId: number; reason: string } }) => {
+          if (m.type === "event" && m.event === "stopped" && m.body) {
+            stops.push(m.body);
+            next?.();
+          }
+        },
+      }),
+    });
+    const stopNumber = async (n: number, what: string): Promise<void> => {
+      if (stops.length < n) {
+        await withTimeout(new Promise<void>((resolve) => (next = () => stops.length >= n && resolve())), 2 * MIN, what);
+      }
+    };
+    try {
+      const started = await vscode.debug.startDebugging(vscode.workspace.workspaceFolders?.[0], {
+        type,
+        request: "launch",
+        name: "Step into List.Add",
+        program: paths.dll,
+        cwd: path.dirname(paths.app),
+      });
+      assert(started, "startDebugging returned false");
+      await stopNumber(1, "the stop at the breakpoint");
+      const session = vscode.debug.activeDebugSession;
+      assert(session, "no active debug session");
+      // Step Into acts on the focused thread: VS Code focuses it once it has handled the stop
+      const focusDeadline = Date.now() + 30_000;
+      while (!vscode.debug.activeStackItem && Date.now() < focusDeadline) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert(vscode.debug.activeStackItem, "VS Code focused no thread after the stop");
+      const stepped = Date.now();
+      await vscode.commands.executeCommand("workbench.action.debug.stepInto");
+      await stopNumber(2, "the stop after Step Into");
+      let editor = vscode.window.activeTextEditor;
+      const deadline = Date.now() + 60_000;
+      while (!(editor?.document.uri.path.endsWith("List.cs") && editor.document.getText().includes("public void Add(T item)")) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 250));
+        editor = vscode.window.activeTextEditor;
+      }
+      if (!editor) {
+        throw new Error("no editor after Step Into");
+      }
+      assert(editor.document.uri.path.endsWith("List.cs"), `the editor shows ${editor.document.uri.toString()}`);
+      assert(editor.document.getText().includes("public void Add(T item)"), "List.cs without Add");
+      const trace = (await session.customRequest("stackTrace", { threadId: stops[1].threadId, startFrame: 0, levels: 1 })) as {
+        stackFrames: { name: string; line: number; source?: { origin?: string } }[];
+      };
+      const top = trace.stackFrames[0];
+      assert(/List<int>\.Add/.test(top.name), `stopped in ${top.name}`);
+      assert(editor.selection.active.line === top.line - 1, `the editor is on line ${editor.selection.active.line + 1}, the stop on ${top.line}`);
+      const ended = new Promise<void>((resolve) => {
+        const sub = vscode.debug.onDidTerminateDebugSession((s) => {
+          if (s.id === session.id) {
+            sub.dispose();
+            resolve();
+          }
+        });
+      });
+      await vscode.debug.stopDebugging(session);
+      await withTimeout(ended, 30_000, "the session to end");
+      return `${top.name} line ${top.line} in ${editor.document.uri.scheme}:${path.basename(editor.document.uri.path)} after ${Date.now() - stepped} ms (${top.source?.origin})`;
+    } finally {
+      tracker.dispose();
+      vscode.debug.removeBreakpoints([breakpoint]);
+      await debugSettings.update("justMyCode", undefined, vscode.ConfigurationTarget.Global);
+      await debugSettings.update("logging", undefined, vscode.ConfigurationTarget.Global);
+    }
+  }
 
   async function f5ToBreakpoint(debuggerName: string, options: { console?: string; hitCondition?: string }): Promise<string> {
     await vscode.workspace.getConfiguration("csharpLanguageServer.debug").update("debugger", debuggerName, vscode.ConfigurationTarget.Global);
