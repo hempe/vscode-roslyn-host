@@ -96,15 +96,22 @@ for (const name of ADAPTERS) {
     for (const tfm of FRAMEWORKS) {
       describe(tfm, () => {
         const root = dotnetRootFor(tfm);
-        const savedPath = process.env.PATH;
+        const saved = { PATH: process.env.PATH, DOTNET_ROOT: process.env.DOTNET_ROOT };
         before(() => {
-          // The debuggers start a .dll with the `dotnet` on PATH.
+          // The debuggers start a .dll with the `dotnet` on PATH; DOTNET_ROOT for an apphost.
           if (root) {
-            process.env.PATH = `${root}${path.delimiter}${savedPath}`;
+            process.env.PATH = `${root}${path.delimiter}${saved.PATH}`;
+            process.env.DOTNET_ROOT = root;
           }
         });
         after(() => {
-          process.env.PATH = savedPath;
+          for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) {
+              delete process.env[key];
+            } else {
+              process.env[key] = value;
+            }
+          }
         });
         const L = () => markers(probeSrc);
         const probeDll = () => path.join(probeDir, `bin/Debug/${tfm}/Probe.dll`);

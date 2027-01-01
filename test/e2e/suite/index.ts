@@ -2,7 +2,8 @@
 // API consumer extension (test/api-consumer) and checks what a user of either extension would see.
 // One scenario per VS Code start (CSLS_SCENARIO):
 //   own       no other C# extension: the server runs, C#/Razor diagnostics, completion, requests,
-//             code actions, formatting, F5 to a breakpoint, configuration and workspace switches
+//             code actions, formatting, F5 to a breakpoint with each debugger (SharpDbg, netcoredbg),
+//             configuration and workspace switches
 //   conflict  a C# extension with its own server is installed (CSLS_CONFLICT_ID): ours stays off
 //   gone      the same profile after that extension was removed: ours runs again
 //   blazor    Blazor WebAssembly apps made from the templates (CSLS_BLAZOR_APPS): F5 through the
@@ -340,14 +341,35 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     }
   });
 
-  await step("F5 through the API's debug type stops at a breakpoint", async () => {
+  // Each debugger the setting `debug.debugger` offers (CSLS_DEBUGGERS, default both): F5 to a
+  // breakpoint; SharpDbg also with the program in the integrated terminal (runInTerminal, where VS Code
+  // answers with only the shell's process id) and with a hit count.
+  for (const debuggerName of (process.env.CSLS_DEBUGGERS || "sharpdbg,netcoredbg").split(",")) {
+    await step(`F5 through the API's debug type stops at a breakpoint (${debuggerName})`, () => f5ToBreakpoint(debuggerName, {}));
+    if (debuggerName === "sharpdbg") {
+      await step("F5 in the integrated terminal stops at a breakpoint (sharpdbg)", () => f5ToBreakpoint(debuggerName, { console: "integratedTerminal" }));
+      await step("a hit count of 2 stops at the second hit (sharpdbg)", () => f5ToBreakpoint(debuggerName, { hitCondition: "2" }));
+    }
+  }
+  await vscode.workspace.getConfiguration("csharpLanguageServer.debug").update("debugger", undefined, vscode.ConfigurationTarget.Global);
+
+  async function f5ToBreakpoint(debuggerName: string, options: { console?: string; hitCondition?: string }): Promise<string> {
+    await vscode.workspace.getConfiguration("csharpLanguageServer.debug").update("debugger", debuggerName, vscode.ConfigurationTarget.Global);
     await withTimeout(consumer.acquireDebugger(), 5 * MIN, "acquireDebugger");
-    assert(consumer.debuggerStatus().phase === "ready", `debugger: ${JSON.stringify(consumer.debuggerStatus())}`);
+    const status = consumer.debuggerStatus();
+    assert(status.phase === "ready", `debugger: ${JSON.stringify(status)}`);
+    assert((status.name ?? "netcoredbg") === debuggerName, `the status names ${status.name}, not ${debuggerName}`);
     const type = consumer.debugType();
     assert(consumer.blazorWasmDebugType() === "csharpLanguageServer.blazorwasm", `blazorWasmDebugType: ${consumer.blazorWasmDebugType()}`);
     const text = (await vscode.workspace.openTextDocument(paths.program)).getText().split("\n");
-    const line = text.findIndex((l) => l.includes("// BREAKPOINT"));
-    const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(paths.program), new vscode.Position(line, 0)));
+    const marker = options.hitCondition ? "// HIT" : "// BREAKPOINT";
+    const line = text.findIndex((l) => l.includes(marker));
+    const breakpoint = new vscode.SourceBreakpoint(
+      new vscode.Location(vscode.Uri.file(paths.program), new vscode.Position(line, 0)),
+      true,
+      undefined,
+      options.hitCondition,
+    );
     vscode.debug.addBreakpoints([breakpoint]);
     let stopped!: (body: { threadId: number; reason: string }) => void;
     const stop = new Promise<{ threadId: number; reason: string }>((resolve) => (stopped = resolve));
@@ -368,16 +390,23 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
         name: "API F5",
         program: paths.dll,
         cwd: path.dirname(paths.app),
+        ...(options.console ? { console: options.console } : {}),
       });
       assert(started, "startDebugging returned false");
       const body = await withTimeout(stop, 2 * MIN, "the stop at the breakpoint");
       const session = vscode.debug.activeDebugSession;
       assert(session, "no active debug session");
       const trace = (await session.customRequest("stackTrace", { threadId: body.threadId, startFrame: 0, levels: 1 })) as {
-        stackFrames: { line: number; source?: { path?: string } }[];
+        stackFrames: { id: number; line: number; source?: { path?: string } }[];
       };
       const top = trace.stackFrames[0];
       assert(top.line === line + 1 && top.source?.path?.endsWith("Program.cs"), `stopped at ${JSON.stringify(top)} (reason ${body.reason})`);
+      let hit = "";
+      if (options.hitCondition) {
+        const answer = (await session.customRequest("evaluate", { expression: "i", frameId: top.id, context: "watch" })) as { result: string };
+        assert(answer.result === "1", `stopped with i = ${answer.result}, expected the second hit (i = 1)`);
+        hit = `, i = ${answer.result}`;
+      }
       const ended = new Promise<void>((resolve) => {
         const sub = vscode.debug.onDidTerminateDebugSession((s) => {
           if (s.id === session.id) {
@@ -388,12 +417,12 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       });
       await vscode.debug.stopDebugging(session);
       await withTimeout(ended, 30_000, "the session to end");
-      return `reason ${body.reason}, line ${top.line}; debugger phases ${consumer.debuggerPhases.join(" > ")}`;
+      return `${status.name ?? "netcoredbg"} ${status.version ?? ""}: reason ${body.reason}, line ${top.line}${hit}; debugger phases ${consumer.debuggerPhases.join(" > ")}`;
     } finally {
       tracker.dispose();
       vscode.debug.removeBreakpoints([breakpoint]);
     }
-  });
+  }
 
   await step("a single inlay hint setting, ours or Microsoft's name, turns on names for variable arguments", async () => {
     const doc = await vscode.workspace.openTextDocument(paths.program);

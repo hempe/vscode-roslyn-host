@@ -16,6 +16,9 @@
 //                        unset: fetched from the Marketplace into CSLS_CACHE (no account needed)
 //   CSLS_SERVER_EXTENSION a server extension assembly (Shinobi .NET Studio's Shinobi.Refactorings.dll for Roslyn
 //                        5.13+) for the "own" scenario's server extension steps; unset: those steps are not run
+//   CSLS_DEBUGGERS       the debuggers the "own" scenario runs F5 with (default: sharpdbg,netcoredbg)
+//   CSLS_SHARPDBG_ARCHIVE a SharpDbg archive (artifacts/sharpdbg-<version>.zip of scripts/build-sharpdbg.ts) put
+//                        into the profile's cache as if downloaded, for a version whose release is not published yet
 //   CSLS_FORK_EXTENSIONS folder with muhammad-sammy.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "fork" scenario);
 //                        unset: fetched from Open VSX (the runtime from the Marketplace) into CSLS_CACHE
 // Prints one line per step and writes $CSLS_WORK/summary.json. Exit code 0 only when every step passed.
@@ -28,6 +31,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
 import { fetchExtension } from "./fetchExtension.mjs";
+import yauzl from "yauzl";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -162,6 +166,7 @@ async function runScenario(scenario) {
   const storage = path.join(settingsDir, "globalStorage", SERVER_ID);
   const cachedStorage = path.join(cache, "globalStorage");
   if (existsSync(cachedStorage) && !existsSync(storage)) {cpSync(cachedStorage, storage, { recursive: true });}
+  if (process.env.CSLS_SHARPDBG_ARCHIVE) {await seedSharpDbg(process.env.CSLS_SHARPDBG_ARCHIVE, storage);}
 
   const results = path.join(dir, "results.json");
   rmSync(results, { force: true });
@@ -181,6 +186,7 @@ async function runScenario(scenario) {
         CSLS_USER_SETTINGS: path.join(settingsDir, "settings.json"),
         CSLS_BLAZOR_APPS: JSON.stringify(blazorApps),
         CSLS_BROWSER: process.env.CSLS_BROWSER ?? "",
+        CSLS_DEBUGGERS: process.env.CSLS_DEBUGGERS ?? "",
       },
     });
   } catch (err) {
@@ -341,4 +347,33 @@ function printLogTails(logs) {
     console.log(`\n  --- ${path.relative(logs, file)} (last ${Math.min(lines, text.length)} of ${text.length} lines)`);
     for (const line of text.slice(-lines)) {console.log(`  | ${line.slice(0, 400)}`);}
   }
+}
+
+/** Unpacks a SharpDbg archive where the extension keeps its download (sharpDbgAcquire.ts), marked complete. */
+async function seedSharpDbg(archive, storage) {
+  const version = /sharpdbg-(.+)\.zip$/.exec(path.basename(archive))?.[1];
+  if (!version) {throw new Error(`${archive} is not named sharpdbg-<version>.zip`);}
+  const dir = path.join(storage, "sharpdbg", version, "any");
+  if (existsSync(path.join(dir, ".complete"))) {return;}
+  rmSync(dir, { recursive: true, force: true });
+  await new Promise((resolve, reject) => {
+    yauzl.open(archive, { lazyEntries: true }, (err, zip) => {
+      if (err) {reject(err); return;}
+      zip.on("end", resolve);
+      zip.on("error", reject);
+      zip.on("entry", (entry) => {
+        const target = path.join(dir, entry.fileName);
+        mkdirSync(path.dirname(target), { recursive: true });
+        zip.openReadStream(entry, (e, stream) => {
+          if (e) {reject(e); return;}
+          const chunks = [];
+          stream.on("data", (c) => chunks.push(c));
+          stream.on("end", () => { writeFileSync(target, Buffer.concat(chunks)); zip.readEntry(); });
+        });
+      });
+      zip.readEntry();
+    });
+  });
+  writeFileSync(path.join(dir, ".complete"), `${version}\n`);
+  console.log(`SharpDbg ${version} seeded from ${archive}`);
 }
