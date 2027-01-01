@@ -23,7 +23,7 @@ Values not decided yet are left as visible placeholders. `npm run check:placehol
 
 | Where | Placeholder | What goes there |
 | --- | --- | --- |
-| `package.json` `name` | `csharp-language-server` (working name) | The extension id's name part. Changing it changes the id other extensions depend on (`<publisher>.<name>`); the code's own copy of the id must change with it. If the working name is kept, remove its line from `scripts/check-placeholders.mjs`. |
+| `package.json` `name` | `csharp-language-server` (working name) | The extension id's name part. Changing it changes the id other extensions depend on (`<publisher>.<name>`); the code's own copies of the id must change with it (`EXTENSION_ID` in `api/index.ts`, which dependents copy, and the others `npm run check:placeholders` lists). If the working name is kept, remove its line from `scripts/check-placeholders.mjs`. |
 | `package.json` `publisher` | `placeholder` | The Marketplace / Open VSX publisher id. vsce accepts only a valid id here, so the stand-in is the word `placeholder`; the same id appears in the code wherever the full extension id is spelled out. |
 | `package.json` `displayName`, `README.md` title | `<display name>` | The name shown in the stores and the Extensions view. |
 | `package.json` `description` | starts with `DRAFT` | One sentence for the stores. |
