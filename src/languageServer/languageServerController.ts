@@ -112,6 +112,11 @@ export class LanguageServerController {
   /** Starts (or, if already starting, joins the in-flight start). */
   start(): Promise<void> {
     if (!this.starting) {
+      // At once, not after the first await of doStart: whoever reads the status meanwhile (the API's
+      // openSolution right after activation) would take the "stopped" of before the start for an end.
+      if (this.state.status.phase === "stopped") {
+        this.state.update({ phase: "starting", activity: "Starting server…", detail: undefined });
+      }
       this.starting = this.doStart().finally(() => {
         this.starting = undefined;
       });
