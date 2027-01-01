@@ -6,7 +6,7 @@ describe("buildServerLaunch", () => {
   it("launches a native apphost directly over stdio", () => {
     assert.deepEqual(buildServerLaunch({ entryPath: "/srv/lsp", kind: "exe" }, "Information", "/logs"), {
       command: "/srv/lsp",
-      args: ["--logLevel=Information", "--extensionLogDirectory", "/logs", "--stdio"],
+      args: ["--logLevel=Information", "--telemetryLevel", "off", "--extensionLogDirectory", "/logs", "--stdio"],
       launch: "native",
     });
   });
@@ -14,7 +14,7 @@ describe("buildServerLaunch", () => {
   it("launches a DLL via `dotnet exec`", () => {
     assert.deepEqual(buildServerLaunch({ entryPath: "/srv/lsp.dll", kind: "dll" }, "Warning", "/logs"), {
       command: "dotnet",
-      args: ["exec", "/srv/lsp.dll", "--logLevel=Warning", "--extensionLogDirectory", "/logs", "--stdio"],
+      args: ["exec", "/srv/lsp.dll", "--logLevel=Warning", "--telemetryLevel", "off", "--extensionLogDirectory", "/logs", "--stdio"],
       launch: "dotnet",
     });
   });
@@ -34,6 +34,8 @@ describe("buildServerLaunch", () => {
       command: "/srv/lsp",
       args: [
         "--logLevel=Information",
+        "--telemetryLevel",
+        "off",
         "--extensionLogDirectory",
         "/logs",
         "--csharpDesignTimePath",
@@ -55,12 +57,23 @@ describe("buildServerLaunch", () => {
       "exec",
       "/srv/lsp.dll",
       "--logLevel=Warning",
+      "--telemetryLevel",
+      "off",
       "--extensionLogDirectory",
       "/logs",
       "--csharpDesignTimePath",
       "/rz/Targets/CS.targets",
       "--stdio",
     ]);
+  });
+});
+
+describe("buildServerLaunch: telemetry", () => {
+  it("always tells the server to send no telemetry (its default is 'all')", () => {
+    const { args } = buildServerLaunch({ entryPath: "/srv/lsp", kind: "exe" }, "Information", "/logs");
+    const at = args.indexOf("--telemetryLevel");
+    assert.ok(at >= 0, "--telemetryLevel missing");
+    assert.equal(args[at + 1], "off");
   });
 });
 

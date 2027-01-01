@@ -31,13 +31,14 @@ export interface RazorLaunch {
   csharpDesignTimePath: string;
 }
 
+/** `--telemetryLevel off` always: the server's default is `all`. */
 export function buildServerLaunch(
   server: Pick<ResolvedServer, "entryPath" | "kind" | "dotnetPath">,
   logLevel: string,
   logDir: string,
   razor?: RazorLaunch,
 ): ServerLaunch {
-  const serverArgs = [`--logLevel=${logLevel}`, "--extensionLogDirectory", logDir];
+  const serverArgs = [`--logLevel=${logLevel}`, "--telemetryLevel", "off", "--extensionLogDirectory", logDir];
   if (razor) {
     // No `--extension`: the built-in-Razor server auto-loads its Razor extension; passing it here breaks
     // the Razor source-generator wiring (see the RazorLaunch doc above).
