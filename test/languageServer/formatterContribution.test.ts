@@ -45,8 +45,8 @@ describe("the contributed formatter", () => {
 
 describe("validateConfigurationDefaults", () => {
   const withDefaults = (configurationDefaults: Record<string, Record<string, unknown>>) => ({
-    publisher: "jomblebee",
-    name: "jomblebee-csharp-solution-explorer",
+    publisher: EXTENSION_ID.split(".")[0],
+    name: EXTENSION_ID.split(".").slice(1).join("."),
     contributes: { languages: [{ id: "csharp" }, { id: "aspnetcorerazor" }], configurationDefaults },
   });
 
