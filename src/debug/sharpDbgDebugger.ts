@@ -13,6 +13,7 @@ import { makeReporter } from "../shared/httpDownload.js";
 import { clearVersionCache, pruneVersionCache } from "../shared/versionedCache.js";
 import { DEBUG_SECTION, debugSetting } from "../identity.js";
 import type { DebugAdapterCommand, DotnetDebugger } from "./debuggers.js";
+import { withDebuggerSettings } from "./debuggerSettings.js";
 import type { DebuggerStateStore } from "./debugState.js";
 import { NetcoredbgDescriptorFactory } from "./netcoredbgAdapter.js";
 import { cachedSharpDbg, installSharpDbg, sharpDbgCacheRoot } from "./sharpDbgAcquire.js";
@@ -49,7 +50,7 @@ export class SharpDbgDebugger implements DotnetDebugger {
   ) {
     this.factory = new NetcoredbgDescriptorFactory(context, state, output, onRestart, {
       acquire: () => this.acquire(),
-      features: SHARPDBG_FEATURES,
+      features: withDebuggerSettings(SHARPDBG_FEATURES, { symbolOptions: true }),
     });
   }
 

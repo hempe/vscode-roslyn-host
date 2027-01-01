@@ -50,7 +50,7 @@ async function send(
     options.externalAttach,
     undefined,
     undefined,
-    async () => undefined,
+    () => "",
     { ...SHARPDBG_FEATURES, ...(options.launchArguments && { launchArguments: options.launchArguments }) },
   );
   try {

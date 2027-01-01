@@ -3,6 +3,7 @@
 // to be the default C# formatter. VS Code merges manifests of all installed extensions, so a shared id
 // means two extensions fight over one setting, command, view or debug type.
 
+import { SYMBOL_OPTION_SETTINGS } from "../src/debug/debuggerDefaults.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -53,7 +54,9 @@ describe("the extension's own identity", () => {
       "codeLens.references", "codeLens.tests",
       "navigation.decompiledSources", "navigation.sourceLinkAndEmbeddedSources", "formatting.sortUsings", "razor.enabled",
     ].map((k) => `${LANGUAGE_SERVER_SECTION}.${k}`);
-    const debug = ["debugger", "sharpDbgPath", "version", "debuggerPath", "logging"].map((k) => `${DEBUG_SECTION}.${k}`);
+    const debug = ["debugger", "sharpDbgPath", "version", "debuggerPath", "logging", "justMyCode", ...SYMBOL_OPTION_SETTINGS.map((k) => `symbolOptions.${k}`)].map(
+      (k) => `${DEBUG_SECTION}.${k}`,
+    );
     assert.deepEqual(keys, [...server, ...debug].sort());
   });
 

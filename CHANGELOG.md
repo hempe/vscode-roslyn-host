@@ -27,3 +27,5 @@
 - API `openSolution` takes a solution filter (.slnf); `status.solution` is the filter.
 - API `status.restoring`: the files the server restores by itself (a project never restored), while it does.
 - One "C# Tests (Language Server)" output channel, not a new one per server start.
+- Step into .NET and NuGet code with Just My Code off (SharpDbg): symbols from Microsoft's and nuget.org's symbol servers (and your own, `debug.symbolOptions.*`, Microsoft's `csharp.debug.symbolOptions.*` count too), the real source through Source Link, checked against the symbols' checksum, or embedded; decompiled code without symbols or network. Setting `debug.justMyCode` (Microsoft's `csharp.debug.justMyCode` counts). SharpDbg build p2 (patch 0002, offered upstream).
+- Programs started in a terminal keep `justMyCode` and `symbolOptions` of their launch configuration.

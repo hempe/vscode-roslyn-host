@@ -88,6 +88,17 @@ the stand-ins under `src/solutionExplorer/` (his real versions live in his repos
 | 5c4d8bf | Seam: `DebuggerStatus.name` | `src/debug/debugState.ts` |
 | d163c36 | Fix: SharpDbg's placeholder `<No Name>` gets the Linux thread name like netcoredbg's `<No name>` | `src/debug/threadNames.ts` |
 
+## Branch `symbols` (stepping into .NET and NuGet code)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 2ce6d6b | Seam: `AdapterFeatures.launchArguments`: the adapter's features may fill in the arguments of `launch` and `attach` (the settings' `justMyCode`, `symbolOptions`) | `src/debug/netcoredbgProxy.ts` |
+| e48e12e | Fix: the external-terminal flow's attach keeps `justMyCode` and `symbolOptions` of the launch (it kept only `processId` and `program`) | `src/debug/netcoredbgProxy.ts` |
+
+Not his: `src/debug/debuggerDefaults.ts`, `src/debug/debuggerSettings.ts`, the settings
+`debug.justMyCode` and `debug.symbolOptions.*` (his namespace on his side), the wiring in
+`netcoredbgDebugger.ts` and `sharpDbgDebugger.ts`.
+
 Not his: `src/debug/sharpDbg*.ts`, `debuggerChoice.ts`, `debuggerSwitch.ts`, the wiring in
 `src/extension.ts`, `scripts/build-sharpdbg.ts`, `test/dap/`.
 
@@ -99,6 +110,7 @@ up as a pull request with its test, once it is ready.
 | Patch | What | Proof |
 | --- | --- | --- |
 | `0001-Find-the-runInTerminal-debuggee-by-a-startup-diagnos.patch` | `console: integratedTerminal` in VS Code: VS Code answers `runInTerminal` with only the shell's process id (microsoft/vscode#61640), so SharpDbg refused the launch and the program waited in the terminal, suspended. The debugger now gives the program a diagnostic port of its own (`DOTNET_DiagnosticPorts=<port>,connect,suspend`), the runtime names its process there, and the debugger attaches and resumes it. From the SharpDbg probe (agent `sharpdbg`, 2027-01-01) | its test `LaunchTests.IntegratedTerminal_ClientReportsOnlyTheShellProcessId_StopsAtEntry`; here the DAP check "runInTerminal (integratedTerminal)" (VS Code's answer) and the e2e step "F5 in the integrated terminal stops at a breakpoint (sharpdbg)" |
+| `0002-Step-into-framework-and-NuGet-code-symbol-servers-and-sources.patch` | Step into .NET and NuGet code with Just My Code off: the launch/attach option `symbolOptions` (vsdbg's names) downloads a module's portable PDB from symbol servers (SSQP, with the PE's checksums; Microsoft's and nuget.org's on request, a cache, a module filter) when a stop needs its source; a stop waits while the download makes progress, then decompiles as before. Documents not on disk get a `sourceReference`: the `source` request answers with the PDB's embedded text or the Source Link download, checked against the document's checksum (CRLF variant too). Branch `pr/symbol-servers` in the agent `symbols`' clone; issue and PR texts drafted (not posted) | its tests `SymbolStoreTests` (local server) and `SymbolServerStepTests` (step into `List<T>.Add` with msdl.microsoft.com and GitHub; a server that never answers; Just My Code on); here the DAP checks "step into framework code (Just My Code off): symbols and Source Link", "step into a NuGet package: nuget.org symbols and Source Link", "symbol server silent: decompiled, no hang", "Just My Code on: no symbol search" |
 
 ## Branch `gaps2` (what Shinobi .NET Studio's host-only run found)
 

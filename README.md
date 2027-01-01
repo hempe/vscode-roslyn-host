@@ -75,7 +75,29 @@ What differs, from the DAP suite in [test/dap](test/dap) (same results on .NET 1
 | Set Next Statement | yes | no |
 | `"console": "integratedTerminal"` | yes | no (the program runs in the Debug Console) |
 | Exception filter "all" stops only in your code | yes | no (also once inside the framework at the start) |
+| Step into .NET and NuGet code with Just My Code off: symbols from symbol servers, source through Source Link | yes | no |
 | Needs | a .NET 11+ runtime; one build for Windows, macOS and Linux (x64, arm64, musl) | a build for the platform (none for Intel Macs, Windows on ARM, musl) |
+
+**Stepping into .NET and NuGet packages.** With `csharpLanguageServer.debug.justMyCode` off (or
+`"justMyCode": false` in launch.json), Step Into goes into code that is not yours. SharpDbg then
+downloads the module's symbols: from Microsoft's symbol server for .NET's own assemblies, from
+nuget.org's for packages, and from the servers and folders in `debug.symbolOptions.searchPaths`
+first (a company or Azure DevOps symbol server). The editor shows the real source: embedded in the
+symbols, or fetched from where the symbols' Source Link says (GitHub) and checked against the
+checksum the symbols record. Without symbols or without network it shows decompiled code.
+
+- Downloads are kept in `debug.symbolOptions.cachePath` (default `~/.dotnet/symbolcache`, shared with
+  `dotnet-symbol`), so the second time is instant.
+- A stop waits for a download while bytes arrive; after 10 seconds of silence (or a minute in all)
+  it shows decompiled code, and the next stop uses the symbols once they are in. The Debug Console
+  says what is downloaded from where.
+- `debug.symbolOptions.moduleFilter.*` limits the modules: `loadAllButExcluded` with
+  `excludedModules`, or `loadOnlyIncluded` with `includedModules` (file names, `*` and `?`).
+- With Just My Code on nothing is downloaded, and stepping stays in your code.
+- The settings have the names of Microsoft's C# extension (`csharp.debug.justMyCode`,
+  `csharp.debug.symbolOptions.*`); Microsoft's count where ours are not set. `symbolOptions` in a
+  launch configuration wins over the settings. Unlike Microsoft's, the two servers are on by default.
+- netcoredbg has none of this: with Just My Code off it steps into framework code without source.
 
 **Where SharpDbg comes from.** Its author publishes no binaries besides a .NET tool on NuGet, so
 this repository builds it: [scripts/build-sharpdbg.ts](scripts/build-sharpdbg.ts) takes a pinned
