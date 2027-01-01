@@ -8,10 +8,12 @@ import {
   hostAndPort,
   hostedServerLaunch,
   inspectUriFor,
+  pickLaunchProfile,
   projectFromConfig,
   standaloneCommand,
 } from "../../../src/debug/blazorWasm/blazorWasmConfig.js";
 import { DEBUG_TYPE } from "../../../src/debug/debugConfig.js";
+import { parseLaunchSettings } from "../../../src/solutionExplorer/parsers/launchSettingsReader.js";
 import type { ResolvedLaunchProfile } from "../../../src/solutionExplorer/parsers/launchSettingsReader.js";
 
 const profile = (overrides: Partial<ResolvedLaunchProfile> = {}): ResolvedLaunchProfile => ({
@@ -167,5 +169,32 @@ describe("projectFromConfig", () => {
     assert.throws(() => projectFromConfig({ cwd: "/b" }, () => []), /no \.csproj/);
     assert.throws(() => projectFromConfig({ cwd: "/b" }, () => ["A.csproj", "B.csproj"]), /several projects.*A\.csproj, B\.csproj/);
     assert.throws(() => projectFromConfig({}, () => []), /names no project/);
+  });
+});
+
+describe("pickLaunchProfile", () => {
+  const settings = parseLaunchSettings(
+    JSON.stringify({
+      profiles: {
+        http: { commandName: "Project", applicationUrl: "http://localhost:5001", environmentVariables: { ASPNETCORE_ENVIRONMENT: "Development" } },
+        https: { commandName: "Project", applicationUrl: "https://localhost:7001;http://localhost:5001" },
+      },
+    }),
+  );
+
+  it("takes the first profile, as dotnet run does, with its URL as ASPNETCORE_URLS", () => {
+    const profile = pickLaunchProfile(settings, undefined);
+    assert.deepEqual(profile?.applicationUrls, ["http://localhost:5001"]);
+    assert.equal(profile?.env.ASPNETCORE_URLS, "http://localhost:5001");
+  });
+
+  it("takes the named one, and says when it is missing", () => {
+    assert.deepEqual(pickLaunchProfile(settings, "HTTPS")?.applicationUrls, ["https://localhost:7001", "http://localhost:5001"]);
+    assert.throws(() => pickLaunchProfile(settings, "nope"), /no launch profile "nope"/);
+    assert.throws(() => pickLaunchProfile(undefined, "nope"), /no launch profile "nope"/);
+  });
+
+  it("is none without launch settings", () => {
+    assert.equal(pickLaunchProfile(undefined, undefined), undefined);
   });
 });

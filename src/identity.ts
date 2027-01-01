@@ -59,6 +59,12 @@ export const LANGUAGE_CLIENT_ID = "csharpLanguageServer.server";
 export const DEBUGGER_TYPE = "csharpLanguageServer.dotnet";
 
 /**
+ * The debug type for Blazor WebAssembly apps (debug/blazorWasm/): runs the app and the debugging
+ * proxy, and debugs the browser through VS Code's JavaScript debugger.
+ */
+export const BLAZOR_WASM_DEBUGGER_TYPE = "csharpLanguageServer.blazorwasm";
+
+/**
  * Whether the manifest names this extension `editor.defaultFormatter` for C# and Razor. When it does,
  * a stand-in formatter explains why nothing happens while the server is off (formattingFallback.ts).
  */

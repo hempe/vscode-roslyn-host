@@ -119,6 +119,7 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       loadMode: () => options.mode ?? "auto",
       fileExists: (file: string) => (options.files ?? [sln, app, lib, plugin, other]).includes(file),
       debugType: "csharpLanguageServer.netcoredbg",
+      blazorWasmDebugType: "csharpLanguageServer.blazorwasm",
     } satisfies ApiDeps,
   };
   return server;
@@ -149,6 +150,7 @@ describe("api basics", () => {
     const api = createApi(fakeServer({ phase: "stopped" }).deps);
     assert.equal(api.apiVersion, 1);
     assert.equal(api.debugType, "csharpLanguageServer.netcoredbg");
+    assert.equal(api.blazorWasmDebugType, "csharpLanguageServer.blazorwasm");
   });
 
   it("hands out a copy of the status, so a caller cannot change the server's", () => {

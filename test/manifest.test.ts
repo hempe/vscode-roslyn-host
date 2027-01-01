@@ -15,6 +15,7 @@ import {
   LANGUAGE_CLIENT_ID,
   LANGUAGE_SERVER_SECTION,
   DEBUGGER_TYPE,
+  BLAZOR_WASM_DEBUGGER_TYPE,
   STATUS_VIEW,
 } from "../src/identity.js";
 import { INLAY_HINT_SETTINGS } from "../src/languageServer/serverConfiguration.js";
@@ -77,11 +78,14 @@ describe("the extension's own identity", () => {
     assert.ok(STATUS_VIEW.startsWith(NAMESPACE));
   });
 
-  it("registers the debugger under its own type, which activates the extension", () => {
-    assert.deepEqual(manifest.contributes.debuggers.map((d) => d.type), [DEBUGGER_TYPE]);
-    assert.ok(manifest.activationEvents.includes(`onDebugResolve:${DEBUGGER_TYPE}`));
-    assert.ok(DEBUGGER_TYPE.startsWith(NAMESPACE));
-    assert.ok(!["coreclr", "clr", "dotnet", "monovsdbg"].includes(DEBUGGER_TYPE)); // the C# extensions'
+  it("registers the debuggers under their own types, which activate the extension", () => {
+    assert.deepEqual(manifest.contributes.debuggers.map((d) => d.type), [DEBUGGER_TYPE, BLAZOR_WASM_DEBUGGER_TYPE]);
+    for (const type of [DEBUGGER_TYPE, BLAZOR_WASM_DEBUGGER_TYPE]) {
+      assert.ok(manifest.activationEvents.includes(`onDebugResolve:${type}`), type);
+      assert.ok(type.startsWith(NAMESPACE));
+      // The C# extensions' types.
+      assert.ok(!["coreclr", "clr", "dotnet", "monovsdbg", "blazorwasm", "monovsdbg_wasm"].includes(type));
+    }
   });
 
   it("does not tie the debug type to one debugger (netcoredbg is only the current one)", () => {
@@ -118,7 +122,7 @@ describe("the extension's own identity", () => {
 describe("the README", () => {
   const readme = readFileSync(path.join(root, "README.md"), "utf8");
   it("lists the new names", () => {
-    for (const name of [LANGUAGE_SERVER_SECTION, DEBUG_SECTION, DEBUGGER_TYPE, STATUS_VIEW, COMMANDS.restart]) {
+    for (const name of [LANGUAGE_SERVER_SECTION, DEBUG_SECTION, DEBUGGER_TYPE, BLAZOR_WASM_DEBUGGER_TYPE, STATUS_VIEW, COMMANDS.restart]) {
       assert.ok(readme.includes(name), `README.md does not name ${name}`);
     }
   });

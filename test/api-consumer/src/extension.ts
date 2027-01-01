@@ -45,6 +45,7 @@ export interface ConsumerExports {
   unregisterHost(): void;
   status(): ServerStatus;
   debugType(): string;
+  blazorWasmDebugType(): string;
   debuggerStatus(): DebuggerStatus;
   acquireDebugger(): Promise<void>;
   /** Resolves with the first status that `done` accepts (now or later); rejects after `ms`. */
@@ -120,6 +121,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     },
     status: () => use("status", () => api.status),
     debugType: () => use("debugType", () => api.debugType),
+    blazorWasmDebugType: () => use("blazorWasmDebugType", () => api.blazorWasmDebugType),
     debuggerStatus: () => use("debuggerStatus", () => api.debuggerStatus),
     acquireDebugger: () => use("acquireDebugger", () => api.acquireDebugger()),
     waitForStatus: (done, ms, what) =>

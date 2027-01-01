@@ -10,6 +10,7 @@ import { DEBUG_TYPE, unpackConfig } from "./debug/debugConfig.js";
 import { DebuggerStateStore } from "./debug/debugState.js";
 import { clearDebuggerCache } from "./debug/netcoredbgDownloader.js";
 import { pickDebugger, type DotnetDebugger } from "./debug/debuggers.js";
+import { clearDebugProxyCache, registerBlazorWasmDebugger } from "./debug/blazorWasm/registerBlazorWasm.js";
 import { NetcoredbgDebugger } from "./debug/netcoredbgDebugger.js";
 import { createApi } from "./host/apiImpl.js";
 import { currentHost } from "./host/hostWorkspace.js";
@@ -18,11 +19,12 @@ import { activateLanguageServer } from "./languageServer/activate.js";
 import { rerunSourceGenerators } from "./languageServer/sourceGenerators.js";
 import { ProjectContexts } from "./languageServer/projectContext.js";
 import { registerProjectContext } from "./languageServer/projectContextPicker.js";
-import { COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
+import { BLAZOR_WASM_DEBUGGER_TYPE, COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
 import { setBuildConfiguration } from "./solutionExplorer/buildConfiguration/buildConfigurationState.js";
 
 export function activate(context: vscode.ExtensionContext): CSharpLanguageServerApi {
   const debugging = activateDebugAdapter(context);
+  registerBlazorWasmDebugger(context);
   const serverExtensions = new ServerExtensionRegistry();
   // Before the first start: the assemblies installed extensions list in their manifests.
   const readManifests = () => serverExtensions.setManifestPaths(manifestServerExtensions(vscode.extensions.all).filter((file) => existsSync(file)));
@@ -62,6 +64,7 @@ export function activate(context: vscode.ExtensionContext): CSharpLanguageServer
       await debugging.debugger.acquire();
     },
     debugType: DEBUG_TYPE,
+    blazorWasmDebugType: BLAZOR_WASM_DEBUGGER_TYPE,
   });
 }
 
@@ -108,6 +111,7 @@ function activateDebugAdapter(context: vscode.ExtensionContext): { state: Debugg
     }),
     vscode.commands.registerCommand(COMMANDS.debugClearCache, async () => {
       await clearDebuggerCache(context.globalStorageUri);
+      await clearDebugProxyCache(context.globalStorageUri);
       void vscode.window.showInformationMessage("The downloaded .NET debugger was removed. It will be fetched again on the next debug session.");
     }),
   );

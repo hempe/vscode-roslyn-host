@@ -143,6 +143,16 @@ export interface CSharpLanguageServerApi {
    */
   readonly debugType: string;
 
+  /**
+   * The debug type for Blazor WebAssembly apps: runs the app (standalone with `dotnet run`, or the
+   * server of a hosted app / Blazor Web App under `debugType`) and debugs its C# in the browser
+   * through VS Code's JavaScript debugger and the debugging proxy (downloaded per .NET major).
+   * Launch: `{ type: blazorWasmDebugType, request: "launch", name, project: "<the .csproj>", url?,
+   * launchSettingsProfile?, browser?: "chrome" | "edge", browserConfig?, hosted?, program?, env?,
+   * args?, build? }`. Available whether or not the language server runs.
+   */
+  readonly blazorWasmDebugType: string;
+
   /** The debugger's state: `idle`, `downloading`, `ready`, `debugging`, `failed` (`detail`), ... */
   readonly debuggerStatus: DebuggerStatus;
   readonly onDidChangeDebuggerStatus: vscode.Event<DebuggerStatus>;

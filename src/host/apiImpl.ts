@@ -45,6 +45,7 @@ export interface ApiDeps {
   loadMode(): string;
   fileExists(file: string): boolean;
   debugType: string;
+  blazorWasmDebugType: string;
 }
 
 /** Phases in which the server stays as it is until someone starts it (or the conflict goes away). */
@@ -202,6 +203,7 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
     },
 
     debugType: deps.debugType,
+    blazorWasmDebugType: deps.blazorWasmDebugType,
 
     get debuggerStatus() {
       return { ...deps.debuggerState.status };

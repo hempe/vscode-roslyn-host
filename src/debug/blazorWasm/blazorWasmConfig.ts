@@ -9,7 +9,13 @@
 
 import * as path from "node:path";
 import { DEBUG_TYPE } from "../debugConfig.js";
-import type { ResolvedLaunchProfile } from "../../solutionExplorer/parsers/launchSettingsReader.js";
+import {
+  findProfile,
+  getDefaultProfile,
+  resolveLaunchProfile,
+  type ParsedLaunchSettings,
+  type ResolvedLaunchProfile,
+} from "../../solutionExplorer/parsers/launchSettingsReader.js";
 
 export type BrowserKind = "chrome" | "edge";
 
@@ -179,4 +185,20 @@ export function projectFromConfig(config: Pick<BlazorWasmConfig, "project" | "cw
     );
   }
   return path.join(config.cwd, projects[0]);
+}
+
+/**
+ * The launch profile to use: the named one (an error when it is not there), else the first one
+ * `dotnet run` would take; `undefined` without launch settings.
+ */
+export function pickLaunchProfile(settings: ParsedLaunchSettings | undefined, name: string | undefined): ResolvedLaunchProfile | undefined {
+  if (name) {
+    const found = settings ? findProfile(settings, name) : undefined;
+    if (!found) {
+      throw new Error(`There is no launch profile "${name}" in Properties/launchSettings.json.`);
+    }
+    return resolveLaunchProfile(found);
+  }
+  const first = settings ? getDefaultProfile(settings) : undefined;
+  return first ? resolveLaunchProfile(first) : undefined;
 }

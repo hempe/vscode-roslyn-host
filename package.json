@@ -25,7 +25,8 @@
   "activationEvents": [
     "onLanguage:csharp",
     "onLanguage:aspnetcorerazor",
-    "onDebugResolve:csharpLanguageServer.dotnet"
+    "onDebugResolve:csharpLanguageServer.dotnet",
+    "onDebugResolve:csharpLanguageServer.blazorwasm"
   ],
   "contributes": {
     "languages": [
@@ -412,6 +413,97 @@
             }
           }
         }
+      },
+      {
+        "type": "csharpLanguageServer.blazorwasm",
+        "label": "Blazor WebAssembly (C#)",
+        "languages": [
+          "csharp",
+          "aspnetcorerazor"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "project": {
+                "type": "string",
+                "description": "The project to run: the Blazor WebAssembly app, or the server that hands it out (a hosted app, or a Blazor Web App with WebAssembly components)."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The project's folder, when \"project\" is not set. It must hold one .csproj."
+              },
+              "hosted": {
+                "type": "boolean",
+                "description": "Whether a server project hands out the app. Unset: read from the project (a reference to Microsoft.AspNetCore.Components.WebAssembly.Server)."
+              },
+              "program": {
+                "type": "string",
+                "description": "Hosted: the server's .dll. Unset: what the project builds."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Arguments for the app."
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Environment variables for the app."
+              },
+              "url": {
+                "type": "string",
+                "description": "The page the browser opens. Unset: the launch profile's application URL (and launchUrl)."
+              },
+              "launchSettingsProfile": {
+                "type": "string",
+                "description": "The profile in Properties/launchSettings.json. Unset: the first one, as with dotnet run."
+              },
+              "browser": {
+                "type": "string",
+                "enum": [
+                  "chrome",
+                  "edge"
+                ],
+                "default": "chrome",
+                "description": "The browser to debug in."
+              },
+              "browserConfig": {
+                "type": "object",
+                "description": "Added to the browser's launch configuration (VS Code's JavaScript debugger), such as runtimeExecutable for another Chromium-based browser."
+              },
+              "webRoot": {
+                "type": "string",
+                "description": "The folder the browser's JavaScript files map to. Default: the project's folder."
+              },
+              "timeout": {
+                "type": "number",
+                "default": 30000,
+                "description": "How long the browser may take to start, in milliseconds."
+              },
+              "build": {
+                "type": "boolean",
+                "default": true,
+                "description": "Hosted: build the server before it starts. A standalone app is built by dotnet run."
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Blazor WebAssembly (C#): Launch and debug",
+            "description": "Runs a Blazor WebAssembly app (or the server that hands it out) and debugs its C# in the browser.",
+            "body": {
+              "type": "csharpLanguageServer.blazorwasm",
+              "request": "launch",
+              "name": "Blazor WebAssembly",
+              "project": "^\"\\${workspaceFolder}/${1:App}/${1:App}.csproj\""
+            }
+          }
+        ]
       }
     ],
     "breakpoints": [
