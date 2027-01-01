@@ -22,6 +22,17 @@
   "contributes": {
     "languages": [
       {
+        "id": "csharp",
+        "aliases": [
+          "C#",
+          "csharp"
+        ],
+        "extensions": [
+          ".cs",
+          ".csx"
+        ]
+      },
+      {
         "id": "aspnetcorerazor",
         "aliases": [
           "ASP.NET Razor"
@@ -266,6 +277,11 @@
         "title": "Clear Server Cache",
         "icon": "$(trash)",
         "category": "C# Language Server"
+      },
+      {
+        "command": "csharpLanguageServer.debug.clearCache",
+        "title": "Clear Debugger Cache",
+        "category": "C# Language Server"
       }
     ],
     "views": {
@@ -339,7 +355,16 @@
       {
         "language": "aspnetcorerazor"
       }
-    ]
+    ],
+    "configurationDefaults": {
+      "[csharp]": {
+        "editor.defaultFormatter": "placeholder.csharp-language-server"
+      },
+      "[aspnetcorerazor]": {
+        "editor.defaultFormatter": "placeholder.csharp-language-server",
+        "editor.formatOnType": true
+      }
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",
