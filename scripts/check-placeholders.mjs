@@ -9,7 +9,7 @@
 // `<icon: 128x128 PNG>`. Where a file format allows no such text (the publisher id must be a valid
 // id for vsce), the check knows the stand-in value instead.
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,6 +36,16 @@ for (const file of SHIPPED_TEXT) {
 
 if (manifest.publisher === "placeholder") {
   found.push('package.json: "publisher": "placeholder" (the Marketplace / Open VSX publisher id)');
+}
+// The full extension id spelled out in the code (the formatter contribution, the identity module).
+for (const entry of readdirSync(join(repoRoot, "src"), { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
+  const file = join(entry.parentPath, entry.name).slice(repoRoot.length + 1).replaceAll("\\", "/");
+  read(file)
+    .split("\n")
+    .forEach((line, index) => {
+      if (/["'`]placeholder\./.test(line)) found.push(`${file}:${index + 1}: the extension id with publisher "placeholder"`);
+    });
 }
 if (manifest.name === "csharp-language-server") {
   found.push('package.json: "name": "csharp-language-server" is the working name; decide the extension id (RELEASING.md)');
