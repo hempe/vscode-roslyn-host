@@ -4,7 +4,7 @@
 // live here and a manifest test asserts them.
 
 /** What VS Code resolves `editor.defaultFormatter` against: `<publisher>.<name>` from package.json. */
-export const EXTENSION_ID = "jomblebee.jomblebee-csharp-solution-explorer";
+export const EXTENSION_ID = "placeholder.csharp-language-server";
 
 /**
  * Languages the extension claims as the default formatter. Both come from the language server:
