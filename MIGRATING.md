@@ -121,5 +121,14 @@ This extension's settings have their own names: `csharpLanguageServer.server.*` 
 
 ## What it does not do yet
 
-See "API gaps" in the switch notes; each one is a place where your extension still has to do it
-itself.
+Places where your extension still has to do it itself, or take care:
+
+- There is no call to go back to "no solution" once you opened one.
+- The server starts when this extension activates, before your first `openSolution`; a fast start
+  can load the projects once before your solution arrives.
+- Some defaults differ from what a bundled server had (`diagnosticsScope` is `openFiles` here);
+  keep yours with `configurationDefaults` in your manifest.
+- Its launch attributes mark `program` as required, which `launch.json` IntelliSense may also ask of
+  your own configurations.
+- Its debugger log is an output channel named "C# Debugger"; if yours has the same name, users see
+  two.
