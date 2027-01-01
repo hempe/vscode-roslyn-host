@@ -42,14 +42,17 @@ describe("installDebugger", () => {
     fs.rmSync(storage, { recursive: true, force: true });
   });
 
-  it("installs the Linux tar.gz, unwrapped, with the executable bit", async () => {
+  it("installs the Linux tar.gz, unwrapped, with the executable bit (not on Windows, which has none)", async () => {
     const dbg = await installDebugger(storage, "linux-x64", version, {
       assetUrl: `${feed.url}/linux.tar.gz`,
       expected: { sha512: sha512(tarGz), size: tarGz.length },
       report: noReport,
     });
     assert.equal(dbg.binaryPath, path.join(debuggerDir(storage, version, "linux-x64"), "netcoredbg"));
-    assert.equal(fs.statSync(dbg.binaryPath).mode & 0o111, 0o111);
+    // Windows has no executable bit: Node reports the mode without 0o111 whatever chmod did.
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(dbg.binaryPath).mode & 0o111, 0o111);
+    }
     assert.equal(fs.existsSync(path.join(dbg.dir, "libdbgshim.so")), true);
     assert.deepEqual(fs.readdirSync(path.dirname(dbg.dir)), ["linux-x64"]);
   });

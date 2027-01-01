@@ -66,7 +66,10 @@ describe("installServer", () => {
     const server = await install();
     assert.equal(server.kind, "exe");
     assert.equal(server.entryPath, path.join(serverDir(storage, version, rid), "Microsoft.CodeAnalysis.LanguageServer"));
-    assert.equal(fs.statSync(server.entryPath).mode & 0o111, 0o111);
+    // Windows has no executable bit: Node reports the mode without 0o111 whatever chmod did.
+    if (process.platform !== "win32") {
+      assert.equal(fs.statSync(server.entryPath).mode & 0o111, 0o111);
+    }
     assert.equal(fs.existsSync(path.join(server.dir, "ignored.txt")), false);
     assert.deepEqual(listVersionDir(), [rid]);
   });

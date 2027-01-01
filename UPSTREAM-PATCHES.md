@@ -20,3 +20,9 @@ Not his: `src/extension.ts` (registers the factory as a disposable), the test he
 
 His setting and command ids are unchanged; the messages name `csharpSolutionExplorer.*` settings
 as his do.
+
+## Branch `windows-tests` (tests on Windows)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| Fix: path tests expect native paths, so they pass on Windows | expected values built with `path.join` / `path.resolve` instead of POSIX literals; code unchanged | `test/solutionExplorer/parsers/launchSettingsReader.test.ts`, `test/debug/debugConfig.test.ts` |
