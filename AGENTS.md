@@ -55,4 +55,6 @@ CSLS_DISPLAY=:86 test/e2e/run.sh         # Linux on this machine: starts an Xvfb
 - Each scenario gets its own profile, extensions folder, HOME, NuGet folder and fixture copy under
   `CSLS_WORK`. The downloaded server and debugger are kept in `CSLS_CACHE` for the next run.
 - `run.sh` starts its own Xvfb display and refuses a taken one; `run.mjs` refuses `DISPLAY=:0`.
-- Results: one line per step, and `$CSLS_WORK/summary.json`.
+- Results: one line per step, and `$CSLS_WORK/summary.json`. A failed scenario also prints the end
+  of this extension's logs (its output channels, the server's log); all logs stay under
+  `$CSLS_WORK/<scenario>/user-data/logs`, and CI keeps them as the artifact `e2e-logs-<os>`.

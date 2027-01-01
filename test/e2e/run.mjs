@@ -17,7 +17,7 @@
 // Prints one line per step and writes $CSLS_WORK/summary.json. Exit code 0 only when every step passed.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -35,8 +35,13 @@ if (process.platform === "linux" && (!process.env.DISPLAY || /^:0(\.0)?$/.test(p
 }
 delete process.env.WAYLAND_DISPLAY;
 
-const work = process.env.CSLS_WORK ? path.resolve(process.env.CSLS_WORK) : mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "csls-e2e-"));
-mkdirSync(work, { recursive: true });
+const requestedWork = process.env.CSLS_WORK ? path.resolve(process.env.CSLS_WORK) : mkdtempSync(path.join(process.env.TMPDIR ?? os.tmpdir(), "csls-e2e-"));
+mkdirSync(requestedWork, { recursive: true });
+// The long form of the path. Windows runners have TEMP as an 8.3 short name (C:\Users\RUNNER~1\...),
+// which .NET expands (Path.GetFullPath): the server's documents and the PDB's sources would be under
+// C:\Users\runneradmin\... while VS Code keeps RUNNER~1, and no file or breakpoint would match. A user's
+// folder, opened in VS Code, has its long form.
+const work = realpathSync.native(requestedWork);
 const cache = process.env.CSLS_CACHE ?? path.join(path.dirname(work), "cache");
 mkdirSync(cache, { recursive: true });
 const scenarios = (process.env.CSLS_SCENARIOS ?? "own,ms,fork,gone").split(",").map((s) => s.trim()).filter(Boolean);
@@ -88,6 +93,7 @@ for (const scenario of scenarios) {
     if (!r.ok) {console.log(`       ${String(r.error).split("\n").slice(0, 3).join("\n       ")}`);}
   }
   if (outcome.error) {console.log(`  ${outcome.error}`);}
+  if (!outcome.ok) {printLogTails(path.join(work, scenario === "gone" ? "fork" : scenario, "user-data", "logs"));}
   for (const clash of outcome.clashes ?? []) {console.log(`  FAIL command clash in the extension host log: ${clash}`);}
   writeFileSync(path.join(work, "summary.json"), JSON.stringify(summary, null, 2));
 }
@@ -221,4 +227,25 @@ function findClashes(logs) {
   };
   walk(logs);
   return [...found];
+}
+
+/**
+ * The end of this extension's logs (its output channels and the server's own log), so a failed run in
+ * CI shows what the server said; the whole folders stay in the work folder (CI keeps them as an artifact).
+ */
+function printLogTails(logs) {
+  const lines = 80;
+  const walk = (dir) => {
+    if (!existsSync(dir)) {return [];}
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      return entry.isDirectory() ? walk(full) : [full];
+    });
+  };
+  const ours = walk(logs).filter((file) => file.endsWith(".log") && (file.includes(SERVER_ID) || /C# (Language Server|Debugger)/.test(path.basename(file))));
+  for (const file of ours) {
+    const text = readFileSync(file, "utf8").trimEnd().split(/\r?\n/);
+    console.log(`\n  --- ${path.relative(logs, file)} (last ${Math.min(lines, text.length)} of ${text.length} lines)`);
+    for (const line of text.slice(-lines)) {console.log(`  | ${line.slice(0, 400)}`);}
+  }
 }
