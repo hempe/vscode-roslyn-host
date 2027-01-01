@@ -29,6 +29,8 @@
 //    here: netcoredbg waits for the program's end without a limit, and so does VS Code for netcoredbg.
 //  - logpoints and hit counts, which netcoredbg lacks (see `breakpoints/handledBreakpoints.ts`);
 //  - requests for values, answered here with readable collections and dates (see `values/readableValues.ts`).
+// The last two only for an adapter that lacks them (`AdapterFeatures`): another adapter behind the same
+// proxy (SharpDbg) does them itself.
 // Everything else is forwarded byte-for-byte; this is a pipe, not a protocol implementation.
 
 import { ChildProcessWithoutNullStreams, spawn } from "node:child_process";
@@ -55,6 +57,22 @@ const STEPS = new Set<string | undefined>(["next", "stepIn", "stepOut"]);
 export const SLOW_START_MESSAGE =
   "The program needed more than 5 seconds to start, and the debugger does not wait longer. Start it again" +
   (F5_CONSOLE_SETTING ? `, or set '${F5_CONSOLE_SETTING}' to a terminal, where F5 waits longer.` : ".");
+
+/** What this proxy adds for the adapter behind it; netcoredbg needs all of it. */
+export interface AdapterFeatures {
+  /** Logpoints and hit counts done here (breakpoints/handledBreakpoints.ts): the adapter would stop at every hit. */
+  emulateLogpointsAndHitCounts: boolean;
+  /** Requests for values answered here, with readable collections and dates (values/readableValues.ts). */
+  readableValues: boolean;
+  /** What to tell the user when the adapter ended before it answered anything. */
+  startFailureMessage(reason: string, platform: NodeJS.Platform): string;
+}
+
+export const NETCOREDBG_FEATURES: AdapterFeatures = {
+  emulateLogpointsAndHitCounts: true,
+  readableValues: true,
+  startFailureMessage,
+};
 
 export interface ExternalAttach {
   processId: number;
@@ -98,12 +116,8 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
   private readonly values = new ReadableValues(this.own.request);
   /** VS Code's requests for values that have no answer yet, by `seq`. */
   private readonly openValues = new Set<number>();
-  private readonly breakpoints = new HandledBreakpoints({
-    request: this.own.request,
-    evaluate: (args) => this.values.evaluate(args),
-    send: (message) => this.emitter.fire({ ...message, seq: ++this.highestSeq } as vscode.DebugProtocolMessage),
-    log: (text, category, { source, line }) => this.emitter.fire(this.outputEvent(text, { category, source, line })),
-  });
+  /** Undefined when the adapter does logpoints and hit counts itself. */
+  private readonly breakpoints: HandledBreakpoints | undefined;
 
   /** The program this session started, once it is known. */
   private programPid: number | undefined;
@@ -128,7 +142,16 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
     /** Starts the program again when it started too slowly; absent when it may not, or already did. */
     private readonly onSlowStart: (() => void) | undefined = undefined,
     private readonly readComm: CommReader = readCommFromProc,
+    private readonly features: AdapterFeatures = NETCOREDBG_FEATURES,
   ) {
+    this.breakpoints = features.emulateLogpointsAndHitCounts
+      ? new HandledBreakpoints({
+          request: this.own.request,
+          evaluate: (args) => this.values.evaluate(args),
+          send: (message) => this.emitter.fire({ ...message, seq: ++this.highestSeq } as vscode.DebugProtocolMessage),
+          log: (text, category, { source, line }) => this.emitter.fire(this.outputEvent(text, { category, source, line })),
+        })
+      : undefined;
     this.programPid = externalAttach?.processId;
     this.child = spawn(command, args, { stdio: "pipe" });
     // A request may still be on its way when netcoredbg ends; its end is handled below.
@@ -186,13 +209,14 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
       this.restart(message as RestartRequest, this.onRestart);
       return;
     }
-    const outgoing = this.breakpoints.outgoing(this.rewriteOutgoing(message));
+    const rewritten = this.rewriteOutgoing(message);
+    const outgoing = this.breakpoints ? this.breakpoints.outgoing(rewritten) : rewritten;
     const { seq, command, arguments: args } = outgoing as Request;
     if (command === "cancel" && this.openValues.has(args?.requestId as number)) {
       this.answer(seq, command); // netcoredbg does not know that request; its answer is on the way.
       return;
     }
-    const value = this.values.answer(command, args);
+    const value = this.features.readableValues ? this.values.answer(command, args) : undefined;
     if (value) {
       this.openValues.add(seq);
       void value.then((answer) => {
@@ -206,7 +230,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
       this.openStops.set(seq, command);
       this.expectEnd(args?.terminateDebuggee !== false);
     }
-    const ready = STEPS.has(command) ? this.breakpoints.stepReady : undefined;
+    const ready = STEPS.has(command) ? this.breakpoints?.stepReady : undefined;
     if (ready) {
       void ready.then(() => this.write(outgoing));
     } else {
@@ -259,7 +283,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
     this.answer(request.seq, "restart");
     onRestart(request.arguments?.arguments);
     this.expectEnd(true);
-    this.breakpoints.end();
+    this.breakpoints?.end();
     void this.own.request("disconnect", { terminateDebuggee: true });
   }
 
@@ -284,7 +308,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
       if (this.own.take(message)) {
         continue;
       }
-      const rewritten = this.rewrite(this.breakpoints.incoming(message));
+      const rewritten = this.rewrite(this.breakpoints ? this.breakpoints.incoming(message) : message);
       // `undefined`: not for VS Code, e.g. a failing `configurationDone` response intercepted for a
       // retry (see `retryConfigurationDone`), which it must not see until that resolves.
       if (rewritten !== undefined) {
@@ -355,7 +379,9 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
     }
 
     if (candidate.type === "response" && candidate.command === "initialize") {
-      const added = { supportsLogPoints: true, supportsHitConditionalBreakpoints: true, supportsEvaluateForHovers: true };
+      const added = this.breakpoints
+        ? { supportsLogPoints: true, supportsHitConditionalBreakpoints: true, supportsEvaluateForHovers: true }
+        : {};
       return { ...candidate, body: { ...candidate.body, ...added, ...(this.onRestart && { supportsRestartRequest: true }) } };
     }
 
@@ -529,7 +555,7 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
   /** Without this the session just ends, with the loader's reason only in the output channel. */
   private reportStartFailure(reason: string): void {
     if (!this.stopped && !this.answered) {
-      void vscode.window.showErrorMessage(startFailureMessage(reason, process.platform));
+      void vscode.window.showErrorMessage(this.features.startFailureMessage(reason, process.platform));
     }
   }
 
