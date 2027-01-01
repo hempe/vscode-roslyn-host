@@ -165,7 +165,10 @@ export async function downloadFile(
       await res.body?.cancel().catch(() => undefined);
       throw new DownloadHttpError(label, res.status, res.statusText);
     }
-    total = Number(res.headers.get("content-length")) || 0;
+    // A compressed answer's content-length counts the compressed bytes; fetch hands us them unpacked.
+    const encoding = res.headers.get("content-encoding");
+    const encoded = encoding !== null && encoding.toLowerCase() !== "identity";
+    total = encoded ? 0 : Number(res.headers.get("content-length")) || 0;
     if (expected?.size !== undefined && total > 0 && total !== expected.size) {
       await res.body.cancel().catch(() => undefined);
       throw new DownloadIntegrityError(label, url, `${expected.size} bytes`, `${total} bytes`);

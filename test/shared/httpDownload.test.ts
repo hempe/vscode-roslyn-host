@@ -44,6 +44,15 @@ describe("downloadFile", () => {
     assert.deepEqual(fs.readFileSync(dest), body);
   });
 
+  it("checks a compressed answer by the bytes after decompression, not by its content-length", async () => {
+    const text = Buffer.from("#!/usr/bin/env bash\n".repeat(5000));
+    feed.route("/gzip", { kind: "gzip", body: text });
+    await downloadFile(`${feed.url}/gzip`, dest, noReport, "the script", {
+      expected: { sha512: createHash("sha512").update(text).digest("hex"), size: text.length },
+    });
+    assert.deepEqual(fs.readFileSync(dest), text);
+  });
+
   it("accepts the pin in upper case too", async () => {
     feed.route("/ok-upper", { kind: "file", body });
     await downloadFile(`${feed.url}/ok-upper`, dest, noReport, "the thing", {

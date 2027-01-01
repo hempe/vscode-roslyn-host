@@ -3,10 +3,13 @@
 // tampered file, a connection that drops half-way, one that stalls, a 404, a feed that is down.
 
 import * as http from "node:http";
+import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 
 export type Route =
   | { kind: "file"; body: Buffer; contentLength?: boolean }
+  /** The body gzip-compressed (content-encoding: gzip), its content-length the compressed size, as raw.githubusercontent.com sends. */
+  | { kind: "gzip"; body: Buffer }
   | { kind: "json"; body: unknown }
   | { kind: "status"; status: number }
   /** Sends the headers and `sendBytes` of the body, then goes quiet without closing. */
@@ -45,6 +48,12 @@ export async function startFakeFeed(): Promise<FakeFeed> {
         }
         res.writeHead(200, headers);
         res.end(route.body);
+        return;
+      }
+      case "gzip": {
+        const zipped = gzipSync(route.body);
+        res.writeHead(200, { "content-type": "text/plain", "content-encoding": "gzip", "content-length": zipped.length });
+        res.end(zipped);
         return;
       }
       case "json":
