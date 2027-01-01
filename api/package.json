@@ -1,0 +1,19 @@
+{
+  "name": "csharp-language-server-api",
+  "version": "1.0.0",
+  "description": "The types of the C# Language Server extension's API, with its id and API version. No run-time dependencies.",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "index.ts"
+  ],
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "peerDependencies": {
+    "@types/vscode": ">=1.106.0"
+  }
+}

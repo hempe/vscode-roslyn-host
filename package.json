@@ -369,13 +369,10 @@
         ],
         "configurationAttributes": {
           "launch": {
-            "required": [
-              "program"
-            ],
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The assembly (.dll) to launch."
+                "description": "The assembly (.dll) to launch. Needed when the session starts; another extension's configuration provider may fill it in."
               },
               "args": {
                 "type": "array",

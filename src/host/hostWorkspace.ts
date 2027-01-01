@@ -13,6 +13,14 @@ let projects: readonly string[] | undefined;
 let choice: readonly string[] | undefined;
 let host: CSharpLanguageServerHost | undefined;
 const listeners = new Set<Listener>();
+/**
+ * Set while a host registered with `opensWorkspace` has not said yet what to load: the loads waiting
+ * for it (hostChoice). Cleared by its first call, its dispose, or the time limit.
+ */
+let pendingChoice: Set<(why: "told" | "timeout" | "none") => void> | undefined;
+
+/** How long the server's load waits for a host with `opensWorkspace` to say what to load. */
+export const HOST_CHOICE_TIMEOUT_MS = 30_000;
 
 /** The solution file the host opened, if any (absolute path). */
 export function hostSolution(): string | undefined {
@@ -57,6 +65,7 @@ export function onDidChangeHostWorkspace(listener: Listener): () => void {
 }
 
 function fire(): void {
+  releaseChoice("told");
   for (const listener of [...listeners]) {
     listener();
   }
@@ -73,13 +82,50 @@ export function registerHost(next: CSharpLanguageServerHost): { dispose(): void 
     throw new Error("A host is already registered with the C# language server; dispose its registration first.");
   }
   host = next;
+  // A host that spoke before it registered has nothing left to wait for.
+  if (next.opensWorkspace && solution === undefined && projects === undefined && choice === undefined) {
+    pendingChoice = new Set();
+  }
   return {
     dispose: () => {
       if (host === next) {
         host = undefined;
+        releaseChoice("none");
       }
     },
   };
+}
+
+/**
+ * Waits until a host that registered with `opensWorkspace` has said what to load (openSolution,
+ * openProjects, awaitSolutionChoice or closeSolution), so the server's first load is the host's choice
+ * and not one it throws away again. `told`: the host spoke; `timeout`: it did not within `timeoutMs`
+ * (the load goes on, and later loads do not wait again); `none`: there was nothing to wait for.
+ */
+export function hostChoice(timeoutMs = HOST_CHOICE_TIMEOUT_MS): Promise<"told" | "timeout" | "none"> {
+  const waiters = pendingChoice;
+  if (!waiters) {
+    return Promise.resolve("none");
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingChoice === waiters) {
+        releaseChoice("timeout");
+      }
+    }, timeoutMs);
+    waiters.add((why) => {
+      clearTimeout(timer);
+      resolve(why);
+    });
+  });
+}
+
+function releaseChoice(why: "told" | "timeout" | "none"): void {
+  const waiters = pendingChoice;
+  pendingChoice = undefined;
+  for (const waiter of waiters ?? []) {
+    waiter(why);
+  }
 }
 
 /**
@@ -87,6 +133,7 @@ export function registerHost(next: CSharpLanguageServerHost): { dispose(): void 
  * only project globs are asked for, else its findFiles hook, else undefined (the caller searches).
  */
 export async function hostFiles(globs: readonly string[]): Promise<readonly string[] | undefined> {
+  await hostChoice();
   if (projects && globs.every((glob) => /proj\}?$/.test(glob))) {
     return projects;
   }
