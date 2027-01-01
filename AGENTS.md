@@ -1,0 +1,56 @@
+# Working on this repository as an agent
+
+What this is: jomblebee's C# language server and netcoredbg debugger (MIT), extracted with their
+history into an extension of their own. See [README.md](README.md).
+
+## Quality bar
+
+Ours, the same as in Shinobi .NET Studio: see its
+[AGENTS.md](https://github.com/hempe/vscode-dot-studio/blob/2.0/AGENTS.md), "What done means" and
+"How to work". In short:
+
+- Tests first: a failing unit test for every behaviour, then the code.
+- What a user sees gets a check in a real VS Code (test/e2e), on an Xvfb display of your own.
+- Judge by exit codes. Wait for the thing, never a fixed sleep.
+- Report what you could not verify (Windows and macOS, until CI runs there).
+
+## His code and ours
+
+His files keep their paths and names, so fixes can go back to him as patches:
+
+- A change to one of his files is a small commit of its own, with a message starting `Seam:` (a
+  refactor that lets us plug in) or `Fix:` (a bug fix he would want too).
+- List each such commit in [UPSTREAM-PATCHES.md](UPSTREAM-PATCHES.md).
+- Don't redesign his code for taste.
+- Our files say `Ours` in their first comment: `src/api.ts`, `src/extension.ts`, `src/host/`, the
+  stand-ins under `src/solutionExplorer/`, `src/debug/debuggers.ts`, `src/debug/netcoredbgDebugger.ts`,
+  `test/manifest.test.ts`, `test/host/`, `test/api-consumer/`, `test/e2e/`.
+- The ids this extension shows VS Code live in `src/identity.ts`; `test/manifest.test.ts` compares
+  them with package.json.
+- Never rewrite history, and never touch the `main` branch or the `extracted-*` tags: they are the
+  pure extraction, which his later work is merged into.
+
+## Running the tests
+
+```bash
+npm ci
+npx tsc --noEmit                      # typecheck
+npm test                              # unit tests (node --test)
+npx tsx --test test/host/api.test.ts  # one file
+```
+
+The checks in a real VS Code (Linux, needs Xvfb and the .NET SDK):
+
+```bash
+VSCODE_EXECUTABLE=/path/to/code \
+CSLS_MS_EXTENSIONS=/folder/with/ms-dotnettools.csharp-*/and/vscode-dotnet-runtime \
+CSLS_FORK_EXTENSIONS=/folder/with/muhammad-sammy.csharp-*/and/vscode-dotnet-runtime \
+CSLS_DISPLAY=:86 test/e2e/run.sh
+```
+
+- Scenarios: `own` (no other C# extension), `ms` and `fork` (it stays off), `gone` (it comes back).
+  `CSLS_SCENARIOS=own` runs one.
+- Each scenario gets its own profile, extensions folder, HOME, NuGet folder and fixture copy under
+  `CSLS_WORK`. The downloaded server and debugger are kept in `CSLS_CACHE` for the next run.
+- `run.sh` starts its own Xvfb display and refuses a taken one; `run.mjs` refuses `DISPLAY=:0`.
+- Results: one line per step, and `$CSLS_WORK/summary.json`.

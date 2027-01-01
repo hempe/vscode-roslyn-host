@@ -108,6 +108,7 @@ async function runScenario(scenario) {
       }
     }
   }
+  if (conflictId) writeExtensionsList(extensionsDir);
   if (scenario === "gone") {
     for (const name of readdirSync(extensionsDir)) {
       if (name.startsWith("muhammad-sammy.csharp-")) rmSync(path.join(extensionsDir, name), { recursive: true, force: true });
@@ -169,6 +170,24 @@ async function runScenario(scenario) {
   const parsed = existsSync(results) ? JSON.parse(readFileSync(results, "utf8")) : { results: [] };
   const ok = !runError && clashes.length === 0 && parsed.results.length > 0 && parsed.results.every((r) => r.ok);
   return { scenario, ok, results: parsed.results, clashes, ...(runError && !parsed.results.some((r) => !r.ok) ? { error: runError } : {}) };
+}
+
+/** VS Code's list of installed extensions (extensions.json) for the folders copied in. */
+function writeExtensionsList(extensionsDir) {
+  const entries = readdirSync(extensionsDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(path.join(extensionsDir, e.name, "package.json")))
+    .map((e) => {
+      const manifest = JSON.parse(readFileSync(path.join(extensionsDir, e.name, "package.json"), "utf8"));
+      const location = path.join(extensionsDir, e.name);
+      return {
+        identifier: { id: `${manifest.publisher}.${manifest.name}`.toLowerCase() },
+        version: manifest.version,
+        location: { $mid: 1, path: location, scheme: "file" },
+        relativeLocation: e.name,
+        metadata: { installedTimestamp: Date.now(), ...(e.name.endsWith("-linux-x64") ? { targetPlatform: "linux-x64" } : {}) },
+      };
+    });
+  writeFileSync(path.join(extensionsDir, "extensions.json"), JSON.stringify(entries));
 }
 
 /** "command 'x' already exists" in the extension host logs: two extensions registered one command. */
