@@ -5,8 +5,9 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { createApi, type ApiDeps } from "../../src/host/apiImpl.js";
-import { hostProjects, hostSolution, onDidChangeHostWorkspace, setHostProjects } from "../../src/host/hostWorkspace.js";
+import { currentHost, hostProjects, hostSolution, onDidChangeHostWorkspace, setHostProjects } from "../../src/host/hostWorkspace.js";
 import type { ServerStatus } from "../../src/languageServer/serverState.js";
+import type { DebuggerStatus } from "../../src/debug/debugState.js";
 
 const root = path.resolve("/repo");
 const sln = path.join(root, "App.sln");
@@ -20,12 +21,18 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
   const requests: { method: unknown; params: unknown }[] = [];
   const notifications: { method: string; params: unknown }[] = [];
   let configuration = "Debug";
+  let debuggerStatus: DebuggerStatus = { phase: "idle" };
+  const debuggerListeners = new Set<(s: DebuggerStatus) => void>();
   const server = {
     calls,
     requests,
     notifications,
     get configuration() {
       return configuration;
+    },
+    setDebugger(next: DebuggerStatus) {
+      debuggerStatus = next;
+      for (const l of [...debuggerListeners]) l(debuggerStatus);
     },
     set(next: Partial<ServerStatus>) {
       status = { ...status, ...next };
@@ -76,6 +83,25 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
               },
             }
           : undefined,
+      applyCodeAction: async (action: unknown) => {
+        if (status.phase !== "running") {
+          throw new Error("not running");
+        }
+        calls.push(`apply ${(action as { title: string }).title}`);
+        return true;
+      },
+      debuggerState: {
+        get status() {
+          return debuggerStatus;
+        },
+        onDidChange(listener: (s: DebuggerStatus) => void) {
+          debuggerListeners.add(listener);
+          return { dispose: () => debuggerListeners.delete(listener) };
+        },
+      },
+      acquireDebugger: async () => {
+        calls.push("acquireDebugger");
+      },
       loadMode: () => options.mode ?? "auto",
       fileExists: (file: string) => (options.files ?? [sln, app, lib]).includes(file),
       debugType: "csharpLanguageServer.netcoredbg",
@@ -160,17 +186,31 @@ describe("openSolution", () => {
     assert.deepEqual(server.calls, ["restart"]);
   });
 
-  it("restarts a server whose handshake is still under way (it may have read the old choice)", async () => {
+  it("lets a handshake under way read the new choice without a restart", async () => {
     const server = fakeServer({ phase: "running" }); // running, nothing loaded yet
     stopListening = listenLikeActivate(server);
     const api = createApi(server.deps);
-    await api.openSolution(sln);
+    const opened = api.openSolution(sln);
+    await tick();
+    server.set({ solution: hostSolution() }); // the handshake reads the host's choice
+    await opened;
+    assert.deepEqual(server.calls, []);
+  });
+
+  it("restarts when a handshake under way had read the old choice", async () => {
+    const server = fakeServer({ phase: "running" });
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    const opened = api.openSolution(sln);
+    await tick();
+    server.set({ projects: [app] }); // it had read "no solution" before openSolution
+    await opened;
     assert.equal(api.status.solution, sln);
     assert.deepEqual(server.calls, ["restart"]);
   });
 
   it("does not restart for the solution already loaded", async () => {
-    const server = fakeServer({ phase: "running" });
+    const server = fakeServer({ phase: "running", projects: [app] });
     stopListening = listenLikeActivate(server);
     const api = createApi(server.deps);
     await api.openSolution(sln);
@@ -274,5 +314,68 @@ describe("sendServerRequest and sendServerNotification", () => {
     const api = createApi(server.deps);
     await assert.rejects(api.sendServerRequest("workspace/symbol", { query: "" }), /not running.*ms-dotnettools\.csharp/);
     await assert.rejects(api.sendServerNotification("$/setTrace", { value: "off" }), /not running/);
+  });
+});
+
+describe("awaitSolutionChoice", () => {
+  it("makes the server load nothing until the host opens one of them", async () => {
+    const server = fakeServer({ phase: "running", projects: [app] });
+    stopListening = listenLikeActivate(server); // no restart from it: no solution before or after
+    const loadNothing = server.load;
+    server.load = async () => {
+      await tick();
+      server.set({ phase: "running", solution: undefined, projects: undefined, awaitingSolution: true });
+    };
+    const api = createApi(server.deps);
+    await api.awaitSolutionChoice([sln, path.join(root, "Other.slnx")]);
+    assert.equal(api.status.awaitingSolution, true);
+    assert.deepEqual(server.calls, ["restart"]);
+    server.load = loadNothing;
+  });
+
+  it("rejects an empty list", async () => {
+    const api = createApi(fakeServer({ phase: "running" }).deps);
+    await assert.rejects(api.awaitSolutionChoice([]), /at least one/);
+  });
+});
+
+describe("registerHost", () => {
+  it("plugs the host's hooks in and takes them out again", () => {
+    const api = createApi(fakeServer({ phase: "stopped" }).deps);
+    const host = { restore: async () => undefined };
+    const registration = api.registerHost(host);
+    assert.equal(currentHost(), host);
+    registration.dispose();
+    assert.equal(currentHost(), undefined);
+  });
+});
+
+describe("applyCodeAction", () => {
+  it("resolves and applies a code action the server offered", async () => {
+    const server = fakeServer({ phase: "running" });
+    const api = createApi(server.deps);
+    assert.equal(await api.applyCodeAction({ title: "Suppress CS0168", data: {} }), true);
+    assert.deepEqual(server.calls, ["apply Suppress CS0168"]);
+  });
+
+  it("rejects while the server is not running", async () => {
+    const api = createApi(fakeServer({ phase: "msExtConflict" }).deps);
+    await assert.rejects(api.applyCodeAction({ title: "x", data: {} }), /not running/);
+  });
+});
+
+describe("the debugger", () => {
+  it("reports its status and acquires it on request", async () => {
+    const server = fakeServer({ phase: "stopped" });
+    const api = createApi(server.deps);
+    const seen: string[] = [];
+    const sub = api.onDidChangeDebuggerStatus((s) => seen.push(s.phase));
+    server.setDebugger({ phase: "downloading" });
+    server.setDebugger({ phase: "ready", version: "3.2.0-1092" });
+    sub.dispose();
+    assert.deepEqual(seen, ["downloading", "ready"]);
+    assert.equal(api.debuggerStatus.version, "3.2.0-1092");
+    await api.acquireDebugger();
+    assert.deepEqual(server.calls, ["acquireDebugger"]);
   });
 });

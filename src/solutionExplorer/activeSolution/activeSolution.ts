@@ -1,8 +1,9 @@
 // Stand-in (skeleton, ours). In the original extension the Solution Explorer decides the active
 // solution (remembered choice, setting, the only one, or ask). Here the host extension sets it through
-// the API (openSolution / openProjects); the shape is what src/languageServer/ uses.
+// the API (openSolution / openProjects / awaitSolutionChoice); the shape is what src/languageServer/
+// uses.
 
-import { hostSolution, onDidChangeHostWorkspace } from "../../host/hostWorkspace.js";
+import { hostSolution, hostSolutionChoice, onDidChangeHostWorkspace } from "../../host/hostWorkspace.js";
 
 export type Resolution =
   | { kind: "active"; solution: string; reason: "remembered" | "setting" | "only" }
@@ -12,7 +13,11 @@ export type Resolution =
 export class ActiveSolutionState {
   get current(): Resolution {
     const solution = hostSolution();
-    return solution ? { kind: "active", solution, reason: "setting" } : { kind: "none" };
+    const candidates = hostSolutionChoice();
+    if (solution) {
+      return { kind: "active", solution, reason: "setting" };
+    }
+    return candidates ? { kind: "choose", candidates } : { kind: "none" };
   }
 
   get activeSolution(): string | undefined {
@@ -20,7 +25,7 @@ export class ActiveSolutionState {
   }
 
   get choicePending(): boolean {
-    return false;
+    return this.current.kind === "choose";
   }
 
   async refresh(): Promise<Resolution> {

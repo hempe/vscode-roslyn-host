@@ -1,13 +1,17 @@
-// Ours (skeleton). What the host extension (a Solution Explorer) tells this extension through the API:
-// the active solution or the loose projects to load. The stand-ins under src/solutionExplorer/ read
-// it, so the extracted language-server files keep their imports unchanged.
+// Ours. What the host extension (a Solution Explorer) tells this extension through the API: the active
+// solution, the loose projects to load, or that it has several solutions and none chosen yet; and the
+// hooks it plugs in (registerHost). The stand-ins under src/solutionExplorer/ read it, so the
+// extracted language-server files keep their imports unchanged.
 
 import * as path from "node:path";
+import type { CSharpLanguageServerHost } from "../api.js";
 
 type Listener = () => void;
 
 let solution: string | undefined;
 let projects: readonly string[] | undefined;
+let choice: readonly string[] | undefined;
+let host: CSharpLanguageServerHost | undefined;
 const listeners = new Set<Listener>();
 
 /** The solution file the host opened, if any (absolute path). */
@@ -20,15 +24,30 @@ export function hostProjects(): readonly string[] | undefined {
   return projects;
 }
 
+/** The solutions the host is choosing among (nothing loads meanwhile), if it is. */
+export function hostSolutionChoice(): readonly string[] | undefined {
+  return choice;
+}
+
 export function setHostSolution(file: string | undefined): void {
   solution = file ? path.resolve(file) : undefined;
   projects = undefined;
+  choice = undefined;
   fire();
 }
 
 export function setHostProjects(files: readonly string[]): void {
   projects = files.map((f) => path.resolve(f));
   solution = undefined;
+  choice = undefined;
+  fire();
+}
+
+/** Several solutions and none chosen: the server loads nothing until the host opens one. */
+export function awaitHostSolutionChoice(candidates: readonly string[]): void {
+  choice = candidates.map((f) => path.resolve(f));
+  solution = undefined;
+  projects = undefined;
   fire();
 }
 
@@ -41,6 +60,26 @@ function fire(): void {
   for (const listener of [...listeners]) {
     listener();
   }
+}
+
+/** The hooks of the registered host, if one is registered. */
+export function currentHost(): CSharpLanguageServerHost | undefined {
+  return host;
+}
+
+/** Plugs a host's hooks in; one host at a time (one Solution Explorer drives the server). */
+export function registerHost(next: CSharpLanguageServerHost): { dispose(): void } {
+  if (host) {
+    throw new Error("A host is already registered with the C# language server; dispose its registration first.");
+  }
+  host = next;
+  return {
+    dispose: () => {
+      if (host === next) {
+        host = undefined;
+      }
+    },
+  };
 }
 
 /**

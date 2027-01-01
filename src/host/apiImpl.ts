@@ -3,9 +3,10 @@
 // a fake server (test/host/api.test.ts).
 
 import * as path from "node:path";
-import type { CSharpLanguageServerApi } from "../api.js";
+import type { CSharpLanguageServerApi, ServerCodeAction } from "../api.js";
+import type { DebuggerStatus } from "../debug/debugState.js";
 import type { ServerPhase, ServerStatus } from "../languageServer/serverState.js";
-import { hostSolution, setHostProjects, setHostSolution } from "./hostWorkspace.js";
+import { awaitHostSolutionChoice, hostSolution, registerHost, setHostProjects, setHostSolution } from "./hostWorkspace.js";
 
 interface Disposable {
   dispose(): unknown;
@@ -28,6 +29,13 @@ export interface ApiDeps {
   setBuildConfiguration(name: string): void;
   /** The running language client, if any. */
   client(): Client | undefined;
+  /** Runs the server's nested-code-action helper command (only registered while the server runs). */
+  applyCodeAction(action: ServerCodeAction): Promise<boolean>;
+  debuggerState: {
+    readonly status: DebuggerStatus;
+    onDidChange(listener: (status: DebuggerStatus) => void): Disposable;
+  };
+  acquireDebugger(): Promise<void>;
   /** The user's `loadMode` setting. */
   loadMode(): string;
   fileExists(file: string): boolean;
@@ -53,14 +61,23 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
   };
 
   /**
-   * After the host changed what to load: the listener in languageServer/activate.ts restarts a
-   * server that finished its handshake with a solution that is now wrong. A server that runs but
-   * loaded something else without that (loose projects replaced by others, or a handshake still under
-   * way that may have read the old choice) is restarted here. A server still starting reads the new
-   * choice by itself.
+   * After the host changed what to load, waits until the server has loaded it (or is off). The
+   * listener in languageServer/activate.ts restarts a server whose handshake opened a solution that is
+   * now wrong; a server still starting, or in a handshake that has not read the choice yet, reads the
+   * new choice by itself. What is left: a handshake that is done (it set `solution`, `projects` or
+   * `awaitingSolution`) with something else, and no restart under way. Then this restarts the server,
+   * at most twice.
    */
-  const restartIfStale = async (loaded: (status: ServerStatus) => boolean): Promise<void> => {
-    if (state.status.phase === "running" && !loaded(state.status)) {
+  const settle = async (loaded: (status: ServerStatus) => boolean): Promise<void> => {
+    for (let restarts = 0; ; restarts++) {
+      await until((status) => isOff(status) || (status.phase === "running" && (loaded(status) || handshakeDone(status))));
+      const status = state.status;
+      if (isOff(status) || loaded(status)) {
+        return;
+      }
+      if (restarts === 2) {
+        throw new Error(`The C# language server loaded ${describeLoaded(status)} instead.`);
+      }
       await deps.restart();
     }
   };
@@ -105,9 +122,7 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       if (hostSolution() !== file) {
         setHostSolution(file);
       }
-      const loaded = (status: ServerStatus) => status.solution === file;
-      await restartIfStale(loaded);
-      await until((status) => isOff(status) || (status.phase === "running" && loaded(status)));
+      await settle((status) => status.solution === file);
     },
 
     async openProjects(projectFiles) {
@@ -121,10 +136,16 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       requireMode(["auto", "projects"], "loose projects");
       setHostProjects(files);
       const wanted = [...new Set(files)].sort();
-      const loaded = (status: ServerStatus) =>
-        status.solution === undefined && sameList([...new Set(status.projects ?? [])].sort(), wanted);
-      await restartIfStale(loaded);
-      await until((status) => isOff(status) || (status.phase === "running" && loaded(status)));
+      await settle((status) => status.solution === undefined && sameList([...new Set(status.projects ?? [])].sort(), wanted));
+    },
+
+    async awaitSolutionChoice(candidates) {
+      if (candidates.length === 0) {
+        throw new Error("awaitSolutionChoice needs at least one solution.");
+      }
+      requireMode(["auto", "solution"], "a solution");
+      awaitHostSolutionChoice(candidates);
+      await settle((status) => status.awaitingSolution === true);
     },
 
     async setBuildConfiguration(name) {
@@ -141,6 +162,15 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       await running().sendNotification(method, params);
     },
 
+    async applyCodeAction(action) {
+      running();
+      return deps.applyCodeAction(action);
+    },
+
+    registerHost(host) {
+      return registerHost(host) as never;
+    },
+
     get status() {
       return copy(state.status);
     },
@@ -153,7 +183,33 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
     },
 
     debugType: deps.debugType,
+
+    get debuggerStatus() {
+      return { ...deps.debuggerState.status };
+    },
+
+    onDidChangeDebuggerStatus: (listener, thisArgs, disposables) => {
+      const subscription = deps.debuggerState.onDidChange((status) => listener.call(thisArgs, { ...status }));
+      const disposable = { dispose: () => void subscription.dispose() };
+      disposables?.push(disposable as never);
+      return disposable as never;
+    },
+
+    acquireDebugger: () => deps.acquireDebugger(),
   };
+}
+
+const handshakeDone = (status: ServerStatus) =>
+  status.solution !== undefined || status.projects !== undefined || status.awaitingSolution === true;
+
+function describeLoaded(status: ServerStatus): string {
+  if (status.solution) {
+    return status.solution;
+  }
+  if (status.projects) {
+    return `the projects ${status.projects.join(", ")}`;
+  }
+  return "nothing (it waits for a solution to be chosen)";
 }
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
