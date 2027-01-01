@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import * as path from "node:path";
 import {
   findProfile,
   getDefaultProfile,
@@ -24,7 +25,8 @@ const oneProfile = (raw: Record<string, unknown>) => {
 
 describe("getLaunchSettingsPath", () => {
   it("points at Properties/launchSettings.json under the project root", () => {
-    assert.equal(getLaunchSettingsPath("/repo/src/Web"), "/repo/src/Web/Properties/launchSettings.json");
+    // Native separators: on Windows the result is `\repo\src\Web\Properties\launchSettings.json`.
+    assert.equal(getLaunchSettingsPath("/repo/src/Web"), path.join("/repo/src/Web", "Properties", "launchSettings.json"));
   });
 });
 
@@ -246,7 +248,8 @@ describe("resolveWorkingDirectory", () => {
   });
 
   it("resolves a relative working directory against the project root", () => {
-    assert.equal(resolveWorkingDirectory("bin/Debug", "/repo/src/Web"), "/repo/src/Web/bin/Debug");
+    // Native path: on Windows it gains the current drive, `D:\repo\src\Web\bin\Debug`.
+    assert.equal(resolveWorkingDirectory("bin/Debug", "/repo/src/Web"), path.resolve("/repo/src/Web", "bin", "Debug"));
   });
 });
 
