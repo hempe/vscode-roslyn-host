@@ -37,6 +37,16 @@ Not his: `src/host/serverExtensions.ts`, the API member `addServerExtensions`, a
 `src/languageServer/{sourceGenerators,projectContext,projectContextPicker}.ts` (new files he could
 take as they are, with his ids in `identity.ts`).
 
+## Branch `api-gaps` (what jomblebee's switch to this extension found)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 97ebe59 | Seam: the debugger's output channel name in `identity.ts` (`DEBUGGER_OUTPUT_CHANNEL`, his value "C# Debugger"); the start-failure message names it | `src/debug/netcoredbgPackage.ts` (and `src/identity.ts`) |
+
+Not his: the API members `closeSolution` and `copySettings`, `registerHost`'s `opensWorkspace`
+(`src/host/`, the stand-in `activeSolution.ts`), `launchProblem` in `src/debug/debuggers.ts`, and
+`api/`.
+
 ## Branch `windows-tests` (tests on Windows)
 
 | Commit | What | His files |
@@ -62,3 +72,33 @@ In this order (later ones need `identity.ts` from eb7bead):
 Not for him: the commits marked `Skeleton:`, `Identity:`, `API`, and everything under `src/host/`,
 `src/api.ts`, `src/extension.ts`, `src/debug/debuggers.ts`, `src/debug/netcoredbgDebugger.ts` and
 the stand-ins under `src/solutionExplorer/` (his real versions live in his repository).
+
+## Problems in tools under us (not posted)
+
+Found while working here. Nothing is posted anywhere; each needs a fix and proof before it goes up.
+
+### netcoredbg 3.2.0 crashes on a source-built .NET 11 runtime
+
+**Not posted; needs a fix + proof before it goes up.** Found on branch `blazor-wasm` (2027-01-01).
+
+- **What:** netcoredbg 3.2.0-1092 (linux-x64, the pinned release) dies with SIGSEGV as soon as it
+  runs any net11.0 program on the distro's source-built .NET 11 runtime (Manjaro's `dotnet-runtime`
+  11.0.1 in `/usr/share/dotnet`). The program is left behind, suspended, and has to be killed by hand.
+  A Blazor Web App's server (net11.0) under `csharpLanguageServer.dotnet` fails that way: the
+  session ends at once.
+- **Not with Microsoft's runtime:** the same netcoredbg with Microsoft's .NET 11.0.1 (dotnet-install,
+  `--channel 11.0`) runs the same program to its end, and the e2e `blazor` scenario passes for the
+  net11.0 Web App. net10.0 programs run fine on the distro's runtime too.
+- **Repro** (console app, nothing else):
+  ```bash
+  dotnet new console -n C11 -o C11 -f net11.0 && dotnet build C11
+  (printf 'run\n'; sleep 6; printf 'quit\n') | timeout 20 \
+    <globalStorage>/netcoredbg/3.2.0-1092/linux-x64/netcoredbg --interpreter=cli -- dotnet C11/bin/Debug/net11.0/C11.dll
+  # source-built runtime: "the monitored command dumped core", exit 139, C11.dll left running
+  # Microsoft's runtime (PATH/DOTNET_ROOT on a dotnet-install folder): "stopped, reason: exited, exit-code: 0"
+  ```
+- **Suspected cause (unconfirmed):** the source-built runtime's debugging pieces (libmscordbi /
+  libdbgshim interface, or a build flag) differ from what netcoredbg's bundled dbgshim expects.
+  Whose bug it is (netcoredbg, the distro's package, or dotnet/source-build) is still open.
+- **Our workaround:** none in the code. The e2e notes in AGENTS.md say to put Microsoft's .NET first on
+  `PATH` on such a machine.

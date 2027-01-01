@@ -3,11 +3,19 @@
 // a fake server (test/host/api.test.ts).
 
 import * as path from "node:path";
-import type { CSharpLanguageServerApi, ServerCodeAction } from "../api.js";
+import type { CSharpLanguageServerApi, ServerCodeAction, SettingCopied, SettingMove } from "../api.js";
 import type { DebuggerStatus } from "../debug/debugState.js";
 import type { ServerPhase, ServerStatus } from "../languageServer/serverState.js";
 import { ServerExtensionRegistry } from "./serverExtensions.js";
-import { awaitHostSolutionChoice, hostSolution, registerHost, setHostProjects, setHostSolution } from "./hostWorkspace.js";
+import {
+  awaitHostSolutionChoice,
+  hostProjects,
+  hostSolution,
+  hostSolutionChoice,
+  registerHost,
+  setHostProjects,
+  setHostSolution,
+} from "./hostWorkspace.js";
 
 interface Disposable {
   dispose(): unknown;
@@ -44,6 +52,8 @@ export interface ApiDeps {
   /** The user's `loadMode` setting. */
   loadMode(): string;
   fileExists(file: string): boolean;
+  /** Copies a dependent's old settings once (settingsCopy.ts, wired to VS Code's settings in extension.ts). */
+  copySettings(moves: readonly SettingMove[]): Promise<SettingCopied[]>;
   debugType: string;
   blazorWasmDebugType: string;
 }
@@ -154,6 +164,31 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       await settle((status) => status.awaitingSolution === true);
     },
 
+    async closeSolution() {
+      const before = { solution: hostSolution(), projects: hostProjects(), choice: hostSolutionChoice() };
+      // Also with nothing set: it is the host's answer a first load may be waiting for (opensWorkspace).
+      // The listener in languageServer/activate.ts restarts a server that loaded the solution, right here.
+      setHostSolution(undefined);
+      if ((before.solution === undefined && before.projects === undefined && before.choice === undefined) || deps.loadMode() === "openProjects") {
+        return; // Nothing loaded was the host's, or the mode never reads the host's choice.
+      }
+      // Loose projects are left out: the host's and the ones found without it cannot be told apart.
+      const stale = (status: ServerStatus) =>
+        status.phase === "running" &&
+        ((before.solution !== undefined && status.solution === before.solution) || (before.choice !== undefined && status.awaitingSolution === true));
+      // A running server restarts (a handshake still under way may have read the old choice). One that
+      // is still starting reads "nothing" by itself. A restart that joined a start under way can end with
+      // the old solution or choice loaded: then once more.
+      for (let restarts = 0; restarts < 2; restarts++) {
+        if (restarts === 0 ? state.status.phase === "running" : stale(state.status)) {
+          await deps.restart();
+        }
+        await until(isSettled);
+      }
+    },
+
+    copySettings: (moves) => deps.copySettings(moves),
+
     async setBuildConfiguration(name) {
       deps.setBuildConfiguration(name);
       await deps.followBuildConfiguration();
@@ -171,7 +206,7 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       return registration as never;
     },
 
-    async sendServerRequest(type, params, token) {
+    async sendServerRequest(type: unknown, params: unknown, token?: unknown) {
       // No trailing undefined: vscode-jsonrpc would send it as a second positional parameter, and the
       // server would look for "<method>/2".
       const client = running();

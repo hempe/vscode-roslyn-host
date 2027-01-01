@@ -10,7 +10,7 @@
 //             shows locals, and Stop ends the app, the proxy and the browser
 // Results go to CSLS_RESULTS as JSON; a failed step fails the run.
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -97,6 +97,11 @@ function withTimeout<T>(promise: Thenable<T>, ms: number, what: string): Promise
       },
     );
   });
+}
+
+/** The profile's settings.json (CSLS_USER_SETTINGS). */
+function userSettings(): Record<string, unknown> {
+  return JSON.parse(readFileSync(process.env.CSLS_USER_SETTINGS!, "utf8")) as Record<string, unknown>;
 }
 
 /** Sets (or, with undefined, removes) a key in the profile's settings.json (CSLS_USER_SETTINGS). */
@@ -225,6 +230,8 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       const status = consumer.status();
       assert(status.phase === "running", `phase ${status.phase}: ${status.detail ?? ""}`);
       assert(status.solution === paths.sln, `solution ${status.solution}`);
+      // The consumer registered with opensWorkspace: the first load waited for its openSolution.
+      assert(consumer.loads[0] === `solution ${paths.sln}`, `loaded before the solution: ${JSON.stringify(consumer.loads)}`);
       await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the projects to load");
       return `server ${status.version}, razor ${JSON.stringify(consumer.status().razor)}`;
     },
@@ -460,6 +467,79 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     assert(consumer.status().awaitingSolution === true, JSON.stringify(consumer.status()));
     await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
     assert(consumer.status().solution === paths.sln, JSON.stringify(consumer.status()));
+  });
+
+  await step("closeSolution: the server goes back to the projects it finds itself, through the host's findFiles", async () => {
+    const calls = consumer.hostCalls.length;
+    await withTimeout(consumer.closeSolution(), 5 * MIN, "closeSolution");
+    const status = await consumer.waitForStatus(
+      (s) => s.phase === "running" && s.solution === undefined && (s.projects?.length ?? 0) > 0,
+      2 * MIN,
+      "the projects it finds",
+    );
+    assert([paths.app, paths.web].every((p) => status.projects?.includes(p)), JSON.stringify(status));
+    assert(consumer.hostCalls.slice(calls).some((c) => c.startsWith("findFiles ")), `host calls: ${consumer.hostCalls.slice(calls).join("; ")}`);
+    await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
+    assert(consumer.status().solution === paths.sln, JSON.stringify(consumer.status()));
+  });
+
+  await step("copySettings copies an old setting to ours once, and refuses a setting that is not ours", async () => {
+    // codeLens.* is read live by the server: no restart.
+    const move = { from: "apiConsumerOld.languageServer.codeLensReferences", to: "csharpLanguageServer.server.codeLens.references" };
+    const userValue = (key: string) => vscode.workspace.getConfiguration().inspect(key)?.globalValue;
+    setUserSetting(move.from, false);
+    try {
+      await waitFor("VS Code to read the old setting", MIN, () => (userValue(move.from) === false ? true : undefined));
+      const copied = await consumer.copySettings([move]);
+      assert(copied.length === 1 && copied[0].scope === "user" && copied[0].value === false, JSON.stringify(copied));
+      await waitFor("the new setting in settings.json", MIN, () => (userSettings()[move.to] === false ? true : undefined));
+      setUserSetting(move.to, undefined);
+      await waitFor("VS Code to read its removal", MIN, () => (userValue(move.to) === undefined ? true : undefined));
+      const again = await consumer.copySettings([move]);
+      assert(again.length === 0, `copied again: ${JSON.stringify(again)}`);
+      let refused = "";
+      await consumer.copySettings([{ from: "apiConsumerOld.tabSize", to: "editor.tabSize" }]).catch((err: unknown) => (refused = String(err)));
+      assert(/not a setting of/.test(refused), `not refused: ${refused}`);
+    } finally {
+      setUserSetting(move.from, undefined);
+      setUserSetting(move.to, undefined);
+    }
+  });
+
+  await step("launch.json does not ask for program in a configuration another extension fills in", async () => {
+    const folder = vscode.workspace.workspaceFolders![0];
+    const file = path.join(folder.uri.fsPath, ".vscode", "launch.json");
+    mkdirSync(path.dirname(file), { recursive: true });
+    const type = consumer.debugType();
+    writeFileSync(
+      file,
+      JSON.stringify(
+        {
+          version: "0.2.0",
+          configurations: [
+            { type, request: "launch", name: "From a project", project: "App/App.csproj" },
+            // Attach still requires processId: its warning shows that launch.json was checked.
+            { type, request: "attach", name: "Attach without a process" },
+          ],
+        },
+        null,
+        2,
+      ),
+    );
+    try {
+      const document = await vscode.workspace.openTextDocument(file);
+      await vscode.window.showTextDocument(document);
+      const diagnostics = await waitFor("launch.json to be checked (the attach lacks processId)", 2 * MIN, () => {
+        const found = vscode.languages.getDiagnostics(document.uri);
+        return found.some((d) => d.message.includes("processId")) ? found : undefined;
+      });
+      const program = diagnostics.filter((d) => d.message.includes("program"));
+      assert(program.length === 0, program.map((d) => d.message).join("; "));
+      return diagnostics.map((d) => d.message).join("; ");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(file, { force: true });
+    }
   });
 
   await step("the consumer called every member of the API", async () => {

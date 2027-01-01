@@ -1,18 +1,22 @@
 // A tiny extension that depends on the C# Language Server and uses its API the way a Solution
-// Explorer would: it gets the API from the dependency, registers a host, and calls every member.
-// The checks in test/e2e drive it through its exports and read what it saw.
+// Explorer would: it gets the API from the dependency, registers a host that opens the workspace
+// itself (in activate, before anything else), and calls every member. It takes the API from api/, the
+// module dependents copy or install. The checks in test/e2e drive it through its exports and read what
+// it saw.
 
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import type {
-  CSharpLanguageServerApi,
-  CSharpLanguageServerHost,
-  DebuggerStatus,
-  ServerCodeAction,
-  ServerStatus,
-} from "../../../src/api.js";
-
-const SERVER_EXTENSION = "placeholder.csharp-language-server";
+import {
+  API_VERSION,
+  EXTENSION_ID as SERVER_EXTENSION,
+  type CSharpLanguageServerApi,
+  type CSharpLanguageServerHost,
+  type DebuggerStatus,
+  type ServerCodeAction,
+  type ServerStatus,
+  type SettingCopied,
+  type SettingMove,
+} from "../../../api/index.js";
 
 export interface ConsumerExports {
   /** The API members this extension has called or read, sorted. */
@@ -25,10 +29,14 @@ export interface ConsumerExports {
   debuggerPhases: string[];
   /** The calls the server made to the host's hooks: "restore <file>", "findFiles <globs>", ... */
   hostCalls: string[];
+  /** What the server loaded, in order: "solution <file>", "projects <a>,<b>", "awaiting". */
+  loads: string[];
   apiVersion(): number;
   openSolution(file: string): Promise<void>;
   openProjects(files: string[]): Promise<void>;
   awaitSolutionChoice(candidates: string[]): Promise<void>;
+  closeSolution(): Promise<void>;
+  copySettings(moves: SettingMove[]): Promise<SettingCopied[]>;
   setBuildConfiguration(name: string): Promise<void>;
   sendServerRequest(method: string, params: unknown): Promise<unknown>;
   sendServerNotification(method: string, params: unknown): Promise<void>;
@@ -41,6 +49,7 @@ export interface ConsumerExports {
    * sendServerRequest (`server/_vs_activateExtension`, then `textDocument/_vs_dispatchExtensionMessage`).
    */
   enableMoveTypeNamespace(assembly: string, target: string): void;
+  /** Registers the host again after unregisterHost (activate registers it). */
   registerHost(): void;
   unregisterHost(): void;
   status(): ServerStatus;
@@ -64,19 +73,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     return run();
   };
 
-  if (use("apiVersion", () => api.apiVersion) !== 1) {
-    throw new Error(`Expected API version 1, got ${api.apiVersion}.`);
+  if (use("apiVersion", () => api.apiVersion) !== API_VERSION) {
+    throw new Error(`Expected API version ${API_VERSION}, got ${api.apiVersion}.`);
   }
 
   const phases: string[] = [];
   const debuggerPhases: string[] = [];
+  const loads: string[] = [];
+  const recordLoad = (status: ServerStatus) => {
+    const load = status.solution
+      ? `solution ${status.solution}`
+      : status.projects
+        ? `projects ${status.projects.join(",")}`
+        : status.awaitingSolution
+          ? "awaiting"
+          : undefined;
+    if (load && loads[loads.length - 1] !== load) {
+      loads.push(load);
+    }
+  };
   context.subscriptions.push(
-    use("onDidChangeStatus", () => api.onDidChangeStatus((status) => phases.push(status.phase))),
+    use("onDidChangeStatus", () =>
+      api.onDidChangeStatus((status) => {
+        phases.push(status.phase);
+        recordLoad(status);
+      }),
+    ),
     use("onDidChangeDebuggerStatus", () => api.onDidChangeDebuggerStatus((status) => debuggerPhases.push(status.phase))),
   );
 
   const hostCalls: string[] = [];
   const host: CSharpLanguageServerHost = {
+    // It calls openSolution (the checks do) once it has looked: the server's first load waits for it.
+    opensWorkspace: true,
     async restore(projectFile, options) {
       hostCalls.push(`restore ${projectFile}${options.force ? " --force" : ""}`);
       await dotnet(["restore", projectFile, ...(options.force ? ["--force"] : [])]);
@@ -91,7 +120,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
       return undefined;
     },
   };
-  let registration: vscode.Disposable | undefined;
+  // First, as a Solution Explorer would: before the server reaches its first load.
+  let registration: vscode.Disposable | undefined = use("registerHost", () => api.registerHost(host));
+  context.subscriptions.push(registration);
 
   return {
     called: () => [...called].sort(),
@@ -99,10 +130,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     phases,
     debuggerPhases,
     hostCalls,
+    loads,
     apiVersion: () => use("apiVersion", () => api.apiVersion),
     openSolution: (file) => use("openSolution", () => api.openSolution(file)),
     openProjects: (files) => use("openProjects", () => api.openProjects(files)),
     awaitSolutionChoice: (candidates) => use("awaitSolutionChoice", () => api.awaitSolutionChoice(candidates)),
+    closeSolution: () => use("closeSolution", () => api.closeSolution()),
+    copySettings: (moves) => use("copySettings", () => api.copySettings(moves)),
     setBuildConfiguration: (name) => use("setBuildConfiguration", () => api.setBuildConfiguration(name)),
     sendServerRequest: (method, params) => use("sendServerRequest", () => api.sendServerRequest(method, params)),
     sendServerNotification: (method, params) => use("sendServerNotification", () => api.sendServerNotification(method, params)),
@@ -112,8 +146,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     },
     enableMoveTypeNamespace: (assembly, target) => context.subscriptions.push(...moveTypeNamespace(api, assembly, target)),
     registerHost: () => {
-      registration = use("registerHost", () => api.registerHost(host));
-      context.subscriptions.push(registration);
+      if (!registration) {
+        registration = use("registerHost", () => api.registerHost(host));
+        context.subscriptions.push(registration);
+      }
     },
     unregisterHost: () => {
       registration?.dispose();

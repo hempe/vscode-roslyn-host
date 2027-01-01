@@ -3,13 +3,17 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import {
+  hostChoice,
+  hostFiles,
   hostProjects,
   hostSolution,
   onDidChangeHostWorkspace,
   projectsInSolution,
+  registerHost,
   setHostProjects,
   setHostSolution,
 } from "../../src/host/hostWorkspace.js";
+import { getActiveSolution } from "../../src/solutionExplorer/activeSolution/activeSolution.js";
 
 const root = path.resolve("/repo");
 
@@ -56,5 +60,83 @@ describe("host workspace", () => {
     stop();
     setHostSolution(undefined);
     assert.equal(changes, 2);
+  });
+});
+
+describe("a host that opens the workspace itself (registerHost with opensWorkspace)", () => {
+  const sln = path.join(root, "A.sln");
+
+  it("holds the first load until the host says what to load", async () => {
+    setHostSolution(undefined);
+    const registration = registerHost({ opensWorkspace: true });
+    try {
+      let done: string | undefined;
+      const waiting = hostChoice(10_000).then((how) => (done = how));
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(done, undefined, "the load did not wait");
+      setHostSolution(sln);
+      assert.equal(await waiting, "told");
+      assert.equal(hostSolution(), sln);
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  it("counts closeSolution's 'nothing' as an answer too", async () => {
+    setHostSolution(undefined);
+    const registration = registerHost({ opensWorkspace: true });
+    try {
+      const waiting = hostChoice(10_000);
+      setHostSolution(undefined);
+      assert.equal(await waiting, "told");
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  it("waits at most the time limit, once: later loads do not wait again", async () => {
+    setHostSolution(undefined);
+    const registration = registerHost({ opensWorkspace: true });
+    try {
+      assert.equal(await hostChoice(20), "timeout");
+      assert.equal(await hostChoice(10_000), "none");
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  it("stops waiting when the host's registration is disposed", async () => {
+    setHostSolution(undefined);
+    const registration = registerHost({ opensWorkspace: true });
+    const waiting = hostChoice(10_000);
+    registration.dispose();
+    assert.equal(await waiting, "none");
+  });
+
+  it("does not wait for a host that did not say it opens the workspace, or after it has spoken", async () => {
+    const plain = registerHost({});
+    assert.equal(await hostChoice(10_000), "none");
+    plain.dispose();
+    const speaking = registerHost({ opensWorkspace: true });
+    setHostProjects([path.join(root, "B.csproj")]);
+    assert.equal(await hostChoice(10_000), "none");
+    speaking.dispose();
+    assert.equal(await hostChoice(10_000), "none");
+  });
+
+  it("makes the stand-ins the handshake reads wait: the active solution and the host's files", async () => {
+    setHostSolution(undefined);
+    const registration = registerHost({ opensWorkspace: true, findFiles: async () => ["found"] });
+    try {
+      const resolution = getActiveSolution().refresh();
+      const files = hostFiles(["**/*.csproj"]);
+      await new Promise((resolve) => setImmediate(resolve));
+      setHostSolution(sln);
+      assert.deepEqual(await resolution, { kind: "active", solution: sln, reason: "setting" });
+      assert.deepEqual(await files, ["found"]);
+    } finally {
+      registration.dispose();
+      setHostSolution(undefined);
+    }
   });
 });

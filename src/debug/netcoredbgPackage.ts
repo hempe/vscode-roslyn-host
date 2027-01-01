@@ -3,7 +3,7 @@
 // no protocol implementation of our own. Pure: no `vscode`, no IO, so it stays unit-testable.
 
 import { Rid } from "../languageServer/rid.js";
-import { debugSetting } from "../identity.js";
+import { DEBUGGER_OUTPUT_CHANNEL, debugSetting } from "../identity.js";
 
 /**
  * Pinned release tag. Never resolve "latest": a new upstream release must not be able to change
@@ -74,7 +74,7 @@ export function startFailureMessage(reason: string, platform: NodeJS.Platform): 
   return (
     `The .NET debugger could not start${line ? `: ${line.replace(/\.$/, "")}` : ""}.${linux} ` +
     `You can build netcoredbg on this system and set '${debugSetting("debuggerPath")}'. ` +
-    "See the 'C# Debugger' output for details."
+    `See the '${DEBUGGER_OUTPUT_CHANNEL}' output for details.`
   );
 }
 

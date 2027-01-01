@@ -86,8 +86,9 @@ while one of these is enabled:
 
 - Microsoft's C# extension (`ms-dotnettools.csharp`)
 - the Open VSX C# extension (`muhammad-sammy.csharp`)
-- jomblebee's C# Solution Explorer (`jomblebee.jomblebee-csharp-solution-explorer`), which still
-  bundles its own copy of this server
+- jomblebee's C# Solution Explorer (`jomblebee.jomblebee-csharp-solution-explorer`), while it still
+  bundles its own copy of this server (a version that lists this extension in
+  `extensionDependencies` uses this server and is no conflict)
 
 Its status view says which one, and it starts on its own once that extension is disabled or
 uninstalled.
@@ -118,19 +119,20 @@ All ids are in its own namespace, `csharpLanguageServer`:
 
 In jomblebee's extension the same settings are `csharpSolutionExplorer.languageServer.*` and
 `csharpSolutionExplorer.debug.*`, and the debug type is `csharp-netcoredbg`. Values set there are not
-carried over.
+carried over by this extension; his can copy them once with `api.copySettings`.
 
 ## The API
 
-Get it from the dependency. Its types are in [src/api.ts](src/api.ts), each member documented there.
+Get it from the dependency. Its types are in [api/index.ts](api/index.ts), each member documented
+there: one file with no run-time imports, with the extension id (`EXTENSION_ID`) and the API version
+(`API_VERSION`). Copy it, or install [api/](api/) as a package (not on npm yet).
 
 ```ts
 // package.json: "extensionDependencies": ["placeholder.csharp-language-server"]
-import type { CSharpLanguageServerApi } from "./csharpLanguageServerApi"; // a copy of src/api.ts
+import { API_VERSION, EXTENSION_ID, type CSharpLanguageServerApi } from "./csharpLanguageServerApi"; // a copy of api/index.ts
 
-const api = await vscode.extensions
-  .getExtension<CSharpLanguageServerApi>("placeholder.csharp-language-server")!
-  .activate();
+const api = await vscode.extensions.getExtension<CSharpLanguageServerApi>(EXTENSION_ID)!.activate();
+if (api.apiVersion !== API_VERSION) { /* one of the two needs an update */ }
 
 await api.openSolution("/work/App.slnx");        // restarts the server if it loaded something else
 const symbols = await api.sendServerRequest("workspace/symbol", { query: "Program" });
@@ -142,6 +144,7 @@ What the server loads:
 - `openSolution(file)`: a .sln or .slnx. Resolves once the server has opened it, or at once while it is off (it loads it when it starts).
 - `openProjects(files)`: loose projects instead of a solution.
 - `awaitSolutionChoice(candidates)`: several solutions, none chosen yet: load nothing until `openSolution`.
+- `closeSolution()`: no solution any more: the server goes back to what it finds by itself (by `loadMode`).
 - `setBuildConfiguration(name)`: the MSBuild Configuration (Debug, Release); the server restarts with it.
 
 Talking to the server:
@@ -156,12 +159,17 @@ Server extensions (.NET assemblies loaded into the server, see below):
 
 Debugging:
 
-- `debugType`: the type to launch (`program`, `args`, `cwd`, `env`, `stopAtEntry`) or attach (`processId`) with. The caller builds the program first.
+- `debugType`: the type to launch (`program`, `args`, `cwd`, `env`, `stopAtEntry`) or attach (`processId`) with. The caller builds the program first. `program` is not required in `launch.json` (a dependent's provider may fill it in); a launch without one when it starts fails with a message saying so.
 - `blazorWasmDebugType`: the type for Blazor WebAssembly apps (`project`, see "Debugging Blazor WebAssembly").
-- `debuggerStatus`, `onDidChangeDebuggerStatus`, `acquireDebugger()`: the debugger's state, and its download ahead of F5.
+- `debuggerStatus`, `onDidChangeDebuggerStatus`, `acquireDebugger()`: the debugger's state, and its download ahead of F5. Its log is the output channel "C# Language Server: Debugger".
+
+Moving from a bundled server:
+
+- `copySettings(moves)`: copies your old settings to this extension's, once per machine and per workspace. See [MIGRATING.md](MIGRATING.md).
 
 Hooks of a host (`registerHost`, all optional):
 
+- `opensWorkspace: true`: the host says what to load (`openSolution`, `openProjects`, `awaitSolutionChoice` or `closeSolution`); the server's first load waits for that, at most 30 seconds. Register in your `activate`, before your discovery.
 - `findFiles(globs)`: the host's project discovery, with its excludes.
 - `restore(project, { force })`: the host's restore for projects restored on another machine (the restore check); the server waits for it. A project never restored is restored by the server itself.
 - `assetsFile(project)`: where the project's project.assets.json is.
@@ -247,7 +255,7 @@ What the API does not cover yet:
 
 - **restoreOrigin.ts**: his `assetsLocation.ts` imports it from `src/languageServer/`. It is pure: move it to `src/shared/` before deleting the folder.
 - **Shared modules**: `debugConfig`, `debugState`, `projectOutput`, `errorText`, `httpDownload`, `killProcess`, `msbuild`, `launchSettingsReader` and `attachPidFile` stay in his repository; the rest of his extension uses them.
-- **Users' settings**: values under `csharpSolutionExplorer.languageServer.*` and `.debug.*` are not carried over. His patch can copy them once (`inspect()` the old key, write the new one).
+- **Users' settings**: values under `csharpSolutionExplorer.languageServer.*` and `.debug.*` are not carried over by themselves. His patch copies them once with `api.copySettings(moves)`.
 - **Existing launch.json files** with `"type": "csharp-netcoredbg"`: his manifest could keep that type and rewrite it to `api.debugType` in `resolveDebugConfiguration`. Not tried.
 - **His launch.json attributes** (`project`, `launchProfile`, ...): his manifest can contribute a `debuggers` entry for `api.debugType` with them. Whether VS Code merges two extensions' entries for one type is not verified.
 - **Razor language and grammar**: both extensions contribute `aspnetcorerazor`; he can drop his.

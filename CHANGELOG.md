@@ -9,4 +9,11 @@
 - Change Project Context… and a status item for files of multi-targeted projects.
 - Rerun Source Generators.
 - No .NET 10 runtime: Install .NET Runtime puts one into the extension's storage, for the server only.
+- An extension that lists this one in `extensionDependencies` is no conflict, even if it once bundled its own server.
+- API `closeSolution()`: back to the projects the server finds by itself.
+- API `registerHost({ opensWorkspace: true })`: the server's first load waits for the host's choice (at most 30 seconds).
+- API `copySettings(moves)`: a dependent's old settings copied to this extension's, once.
+- The API's types, the extension id and the API version in `api/`, a module with no run-time imports that dependents copy or install.
+- `program` is no longer required in launch configurations (another extension's provider may fill it in); a launch without one says so when it starts.
+- The debugger's output channel is "C# Language Server: Debugger".
 - Debug type `csharpLanguageServer.blazorwasm` (API `blazorWasmDebugType`): Blazor WebAssembly apps, standalone or in a Blazor Web App, debugged in the browser through VS Code's JavaScript debugger and the debugging proxy from nuget.org (pinned per .NET major, .NET 8 to 11). No C# extension needed.

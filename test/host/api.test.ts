@@ -5,7 +5,17 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
 import { createApi, type ApiDeps } from "../../src/host/apiImpl.js";
-import { currentHost, hostProjects, hostSolution, onDidChangeHostWorkspace, setHostProjects } from "../../src/host/hostWorkspace.js";
+import {
+  awaitHostSolutionChoice,
+  currentHost,
+  hostChoice,
+  hostProjects,
+  hostSolution,
+  hostSolutionChoice,
+  onDidChangeHostWorkspace,
+  setHostProjects,
+  setHostSolution,
+} from "../../src/host/hostWorkspace.js";
 import type { ServerStatus } from "../../src/languageServer/serverState.js";
 import type { DebuggerStatus } from "../../src/debug/debugState.js";
 import { ServerExtensionRegistry } from "../../src/host/serverExtensions.js";
@@ -50,7 +60,11 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       await tick();
       const solution = hostSolution();
       const serverExtensions = registry.paths().length > 0 ? registry.paths() : undefined;
-      server.set(solution ? { phase: "running", solution, projects: undefined, serverExtensions } : { phase: "running", solution: undefined, projects: [...(hostProjects() ?? [])], serverExtensions });
+      server.set(
+        solution
+          ? { phase: "running", solution, projects: undefined, awaitingSolution: undefined, serverExtensions }
+          : { phase: "running", solution: undefined, projects: [...(hostProjects() ?? [])], awaitingSolution: undefined, serverExtensions },
+      );
     },
     deps: {
       state: {
@@ -118,6 +132,10 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       },
       loadMode: () => options.mode ?? "auto",
       fileExists: (file: string) => (options.files ?? [sln, app, lib, plugin, other]).includes(file),
+      copySettings: async (moves: readonly { from: string; to: string }[]) => {
+        calls.push(`copySettings ${moves.map((m) => `${m.from}>${m.to}`).join(" ")}`);
+        return [];
+      },
       debugType: "csharpLanguageServer.netcoredbg",
       blazorWasmDebugType: "csharpLanguageServer.blazorwasm",
     } satisfies ApiDeps,
@@ -294,6 +312,122 @@ describe("openProjects", () => {
     const api = createApi(server.deps);
     await api.openProjects([app, lib]);
     assert.deepEqual(server.calls, []);
+  });
+});
+
+describe("closeSolution", () => {
+  it("restarts a server that loaded the host's solution (through the listener's restart, not a second one) and loads what it finds", async () => {
+    const server = fakeServer({ phase: "running", solution: sln });
+    setHostSolution(sln);
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await api.closeSolution();
+    assert.equal(hostSolution(), undefined);
+    assert.equal(api.status.phase, "running");
+    assert.equal(api.status.solution, undefined);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("restarts a server that loaded the host's loose projects", async () => {
+    const server = fakeServer({ phase: "running", projects: [app] });
+    setHostProjects([app]);
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await api.closeSolution();
+    assert.equal(hostProjects(), undefined);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("restarts a server that waited for the host's choice among several solutions", async () => {
+    const server = fakeServer({ phase: "running", awaitingSolution: true });
+    awaitHostSolutionChoice([sln]);
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await api.closeSolution();
+    assert.equal(hostSolutionChoice(), undefined);
+    assert.notEqual(api.status.awaitingSolution, true);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("restarts once more when the restart joined a start whose handshake had read the old solution", async () => {
+    const server = fakeServer({ phase: "running" });
+    setHostSolution(sln);
+    const api = createApi(server.deps);
+    const realRestart = server.deps.restart;
+    let joined = false;
+    server.deps.restart = async () => {
+      if (!joined) {
+        // Joins the start under way, whose handshake had read the solution already.
+        joined = true;
+        server.calls.push("restart (joined)");
+        server.set({ phase: "running", solution: sln });
+        return;
+      }
+      await realRestart();
+    };
+    await api.closeSolution();
+    assert.equal(api.status.solution, undefined);
+    assert.deepEqual(server.calls, ["restart (joined)", "restart"]);
+  });
+
+  it("does nothing when the host had set nothing", async () => {
+    const server = fakeServer({ phase: "running", projects: [app, lib] });
+    setHostSolution(undefined);
+    const api = createApi(server.deps);
+    await api.closeSolution();
+    assert.deepEqual(server.calls, []);
+  });
+
+  it("is the answer a first load waits for from a host that opens the workspace, also with nothing set", async () => {
+    setHostSolution(undefined);
+    const api = createApi(fakeServer({ phase: "running" }).deps);
+    const registration = api.registerHost({ opensWorkspace: true });
+    try {
+      const waiting = hostChoice(10_000);
+      await api.closeSolution();
+      assert.equal(await waiting, "told");
+    } finally {
+      registration.dispose();
+    }
+  });
+
+  it("settles at once while the server is off, and keeps nothing for its start", async () => {
+    for (const phase of ["msExtConflict", "disabled", "stopped", "failed"] as const) {
+      const server = fakeServer({ phase });
+      setHostSolution(sln);
+      const api = createApi(server.deps);
+      await api.closeSolution();
+      assert.equal(hostSolution(), undefined);
+      assert.deepEqual(server.calls, []);
+    }
+  });
+
+  it("lets a server that is still starting read 'no solution' by itself", async () => {
+    const server = fakeServer({ phase: "downloading" });
+    setHostSolution(sln);
+    const api = createApi(server.deps);
+    const closed = api.closeSolution();
+    await server.load();
+    await closed;
+    assert.equal(api.status.solution, undefined);
+    assert.deepEqual(server.calls, []);
+  });
+
+  it("restarts nothing with loadMode openProjects, which never reads the host's choice", async () => {
+    const server = fakeServer({ phase: "running", projects: [app] }, { mode: "openProjects" });
+    setHostProjects([app]);
+    const api = createApi(server.deps);
+    await api.closeSolution();
+    assert.deepEqual(server.calls, []);
+  });
+});
+
+describe("copySettings", () => {
+  it("passes the moves on", async () => {
+    const server = fakeServer({ phase: "stopped" });
+    const api = createApi(server.deps);
+    assert.deepEqual(await api.copySettings([{ from: "old.logLevel", to: "csharpLanguageServer.server.logLevel" }]), []);
+    assert.deepEqual(server.calls, ["copySettings old.logLevel>csharpLanguageServer.server.logLevel"]);
   });
 });
 

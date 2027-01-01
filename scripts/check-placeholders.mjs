@@ -37,9 +37,9 @@ for (const file of SHIPPED_TEXT) {
 if (manifest.publisher === "placeholder") {
   found.push('package.json: "publisher": "placeholder" (the Marketplace / Open VSX publisher id)');
 }
-// The full extension id spelled out in the code (the formatter contribution, the identity module),
+// The full extension id spelled out in the code (the API module, the formatter contribution, the identity module),
 // in the test extension that depends on it and the checks that look it up, and in the README's example.
-const idFiles = ["src", "test"].flatMap((dir) =>
+const idFiles = ["api", "src", "test"].flatMap((dir) =>
   readdirSync(join(repoRoot, dir), { recursive: true, withFileTypes: true }).filter(
     (entry) => entry.isFile() && /\.(ts|mjs|json)$/.test(entry.name) && !/[\\/](dist|node_modules|fixture)([\\/]|$)/.test(entry.parentPath),
   ),

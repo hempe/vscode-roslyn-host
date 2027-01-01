@@ -14,8 +14,10 @@ import {
   DEBUG_SECTION,
   LANGUAGE_CLIENT_ID,
   LANGUAGE_SERVER_SECTION,
+  DEBUGGER_OUTPUT_CHANNEL,
   DEBUGGER_TYPE,
   BLAZOR_WASM_DEBUGGER_TYPE,
+  PRODUCT_NAME,
   STATUS_VIEW,
 } from "../src/identity.js";
 import { INLAY_HINT_SETTINGS } from "../src/languageServer/serverConfiguration.js";
@@ -28,7 +30,7 @@ const manifest = JSON.parse(text) as {
     configuration: { properties: Record<string, unknown> }[];
     commands: { command: string }[];
     views: Record<string, { id: string }[]>;
-    debuggers: { type: string }[];
+    debuggers: { type: string; configurationAttributes: Record<string, { required?: string[] }> }[];
     configurationDefaults?: Record<string, Record<string, unknown>>;
   };
 };
@@ -91,6 +93,19 @@ describe("the extension's own identity", () => {
   it("does not tie the debug type to one debugger (netcoredbg is only the current one)", () => {
     assert.doesNotMatch(DEBUGGER_TYPE, /netcoredbg/i);
     assert.doesNotMatch(JSON.stringify(manifest.contributes.debuggers), /netcoredbg/i);
+  });
+
+  it("does not require program in a launch configuration: a dependent's provider may fill it in", () => {
+    // VS Code merges every extension's `debuggers` entry for a type, so a `required` here would be asked
+    // of a dependent's project-based configurations too (launchProblem says so when the session starts).
+    const [debuggerEntry] = manifest.contributes.debuggers;
+    assert.ok(!(debuggerEntry.configurationAttributes.launch.required ?? []).includes("program"));
+    assert.deepEqual(debuggerEntry.configurationAttributes.attach.required, ["processId"]);
+  });
+
+  it("names its debugger output so it is not taken for a dependent's own (which may be 'C# Debugger')", () => {
+    assert.notEqual(DEBUGGER_OUTPUT_CHANNEL, "C# Debugger");
+    assert.ok(DEBUGGER_OUTPUT_CHANNEL.startsWith(PRODUCT_NAME), DEBUGGER_OUTPUT_CHANNEL);
   });
 
   it("names its language client in its namespace (VS Code reads <id>.trace.server)", () => {

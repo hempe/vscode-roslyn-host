@@ -3,13 +3,13 @@
 
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { BLAZOR_WASM_DEBUGGER_TYPE } from "../../identity.js";
+import { BLAZOR_WASM_DEBUGGER_TYPE, DEBUGGER_OUTPUT_CHANNEL } from "../../identity.js";
 import { clearVersionCache } from "../../shared/versionedCache.js";
 import { BlazorWasmAdapter } from "./blazorWasmAdapter.js";
 import { DEBUG_PROXY_CACHE } from "./debugProxyAcquire.js";
 
 export function registerBlazorWasmDebugger(context: vscode.ExtensionContext): void {
-  const output = vscode.window.createOutputChannel("C# Debugger: Blazor WebAssembly");
+  const output = vscode.window.createOutputChannel(`${DEBUGGER_OUTPUT_CHANNEL}: Blazor WebAssembly`);
   context.subscriptions.push(
     output,
     vscode.debug.registerDebugAdapterDescriptorFactory(BLAZOR_WASM_DEBUGGER_TYPE, {

@@ -3,7 +3,7 @@
 // the API (openSolution / openProjects / awaitSolutionChoice); the shape is what src/languageServer/
 // uses.
 
-import { hostSolution, hostSolutionChoice, onDidChangeHostWorkspace } from "../../host/hostWorkspace.js";
+import { hostChoice, hostSolution, hostSolutionChoice, onDidChangeHostWorkspace } from "../../host/hostWorkspace.js";
 
 export type Resolution =
   | { kind: "active"; solution: string; reason: "remembered" | "setting" | "only" }
@@ -28,7 +28,9 @@ export class ActiveSolutionState {
     return this.current.kind === "choose";
   }
 
+  /** What the handshake loads; waits first for a host that said it opens the workspace (hostChoice). */
   async refresh(): Promise<Resolution> {
+    await hostChoice();
     return this.current;
   }
 
