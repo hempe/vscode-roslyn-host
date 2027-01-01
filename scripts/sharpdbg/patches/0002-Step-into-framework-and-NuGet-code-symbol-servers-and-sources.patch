@@ -1,0 +1,1464 @@
+From 28d104699b420b9a6aa064d2c0e568f8973ae35a Mon Sep 17 00:00:00 2001
+From: Hempe <hempe@live.com>
+Date: Fri, 1 Jan 2027 20:53:12 +0100
+Subject: [PATCH] Step into framework and NuGet code: symbol servers
+ (symbolOptions) and sources not on disk
+
+With Just My Code off, stepping into a module without a PDB next to it (the framework, a NuGet package)
+decompiled it, and a client other than SharpIDE could not show the decompiled file: its path is not on disk.
+
+Symbols: the launch and attach option `symbolOptions`, named as vsdbg's (searchPaths: symbol servers and
+folders; searchMicrosoftSymbolServer; searchNuGetOrgSymbolServer; cachePath, default ~/.dotnet/symbolcache as
+dotnet-symbol; moduleFilter with mode loadAllButExcluded / loadOnlyIncluded and wildcards). Without it nothing
+changes. When a stop needs the source of such a module, its portable PDB is looked for in the folders, the cache
+and on the servers (SSQP key <pdb>/<guid>ffffffff/<pdb>, the PE's PDB checksums in the SymbolChecksum header as
+symbols.nuget.org requires), checked against the module's PDB id, and kept in the cache. The stop waits while the
+download makes progress (10 s without a byte, or 60 s in all, then it decompiles as before); the download goes on
+and a later stop replaces the decompiled symbols. The debug console says what is downloaded from where, and
+a module event reports the new symbols.
+
+Sources: a stack frame whose document is not on disk gets a sourceReference (its path stays the PDB's document
+path, so breakpoints set in it bind), with the PDB's checksum and an origin. The source request answers with the
+text embedded in the PDB (EmbedAllSources, generated files, the decompiled PDBs), or downloaded through the PDB's
+Source Link map into <cache>/src/<host>/<path> and checked against the document's checksum (also with CRLF line
+ends: a file built on Windows from a repository that stores LF). The download runs without the debugger's lock.
+
+No new package: the SSQP client is small, and Microsoft.SymbolStore is not on nuget.org.
+
+Tests: SymbolStoreTests (keys, the download from a local server with the checksum header, the cache before the
+servers, a file that is not the PDB, search folders, the module filter, Source Link maps, checksums, embedded
+sources, the Source Link fetch and its cache), SymbolServerStepTests (step into List<T>.Add with Just My Code
+off: symbols from msdl.microsoft.com, source through Source Link with the runtime's checksum; a server that never
+answers: decompiled code after the stall; Just My Code on: no search, the step stays in user code).
+---
+ src/SharpDbg.Application/DebugAdapter.cs      |  35 ++-
+ .../ManagedDebugger_FrameSourceInfo.cs        |   2 +
+ .../ManagedDebugger_RequestHandlers.cs        |   4 +-
+ .../Debugger/ManagedDebugger_Symbols.cs       | 154 ++++++++++++
+ ...agedDebugger_SyntheticAsyncCallerFrames.cs |   1 +
+ .../Models/Response/StackFrameInfo.cs         |   2 +
+ .../Debugger/ModuleMetadataReader.cs          |   1 +
+ .../Symbols/DocumentSources.cs                | 118 +++++++++
+ .../Symbols/SourceLinkFetcher.cs              |  66 +++++
+ .../Symbols/SourceLinkMap.cs                  |  68 +++++
+ .../Symbols/SymbolLocator.cs                  | 196 +++++++++++++++
+ .../Symbols/SymbolOptions.cs                  |  71 ++++++
+ .../Symbols/SymbolStoreKey.cs                 |  45 ++++
+ .../DebuggableConsoleApp/ClassWithListAdd.cs  |  11 +
+ tests/DebuggableConsoleApp/Program.cs         |   1 +
+ .../Helpers/LocalHttpServer.cs                |  78 ++++++
+ .../SymbolServerStepTests.cs                  | 119 +++++++++
+ tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs  | 235 ++++++++++++++++++
+ 18 files changed, 1205 insertions(+), 2 deletions(-)
+ create mode 100644 src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_Symbols.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/DocumentSources.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/SourceLinkFetcher.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/SourceLinkMap.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/SymbolLocator.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/SymbolOptions.cs
+ create mode 100644 src/SharpDbg.Infrastructure/Symbols/SymbolStoreKey.cs
+ create mode 100644 tests/DebuggableConsoleApp/ClassWithListAdd.cs
+ create mode 100644 tests/SharpDbg.Cli.Tests/Helpers/LocalHttpServer.cs
+ create mode 100644 tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs
+ create mode 100644 tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs
+
+diff --git a/src/SharpDbg.Application/DebugAdapter.cs b/src/SharpDbg.Application/DebugAdapter.cs
+index 2422f5c..1a344f8 100644
+--- a/src/SharpDbg.Application/DebugAdapter.cs
++++ b/src/SharpDbg.Application/DebugAdapter.cs
+@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
+ using Ardalis.GuardClauses;
+ using SharpDbg.Application.Protocol;
+ using SharpDbg.Infrastructure.Debugger;
++using SharpDbg.Infrastructure.Symbols;
+ using FunctionBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.FunctionBreakpoint;
+ using SourceBreakpoint = SharpDbg.Infrastructure.Debugger.Breakpoints.SourceBreakpoint;
+ using SharpDbg.Infrastructure.Debugger.Models;
+@@ -108,6 +109,7 @@ public class DebugAdapter : IDapRequestHandler
+ 		PauseArguments args => Respond(args, a => HandlePauseAsync(a, context)),
+ 		BreakpointLocationsArguments args => Respond(args, HandleBreakpointLocationsAsync),
+ 		ModulesArguments args => Respond(args, HandleModulesAsync),
++		SourceArguments args => Respond(args, HandleSourceAsync),
+ 		GotoTargetsArguments args => Respond(args, HandleGotoTargetsAsync),
+ 		GotoArguments args => Respond(args, a => HandleGotoAsync(a, context)),
+ 		DisconnectArguments args => Respond(args, a => HandleDisconnectAsync(a, context)),
+@@ -290,6 +292,7 @@ public class DebugAdapter : IDapRequestHandler
+ 				Output = output
+ 			});
+ 		};
++		_debugger.OnConsoleOutput += output => Connection.SendEvent(new OutputEvent { Category = OutputEvent.CategoryValue.Console, Output = output });
+ 		_debugger.OnLogpointOutput += output =>
+ 		{
+ 			Connection.SendEvent(new OutputEvent
+@@ -418,6 +421,7 @@ public class DebugAdapter : IDapRequestHandler
+ 				LaunchRequestConsoleType = launchRequestConsoleType.Value
+ 			};
+ 
++			_debugger.SymbolOptions = GetConfigValue<SymbolOptions>(config, "symbolOptions");
+ 			_debugger.Launch(launchInfo, justMyCode);
+ 			return new LaunchResponse();
+ 		});
+@@ -456,6 +460,7 @@ public class DebugAdapter : IDapRequestHandler
+ 				};
+ 			}
+ 			var justMyCode = GetConfigValue<bool?>(config, "justMyCode") ?? true;
++			_debugger.SymbolOptions = GetConfigValue<SymbolOptions>(config, "symbolOptions");
+ 			if (remoteAttachInfo is null) _debugger.Attach(processId.Value, justMyCode);
+ 			else _debugger.AttachRemote(remoteAttachInfo, justMyCode);
+ 			return new AttachResponse();
+@@ -604,7 +609,7 @@ public class DebugAdapter : IDapRequestHandler
+ 			EndLine = frame.EndLine is int endLine ? ConvertDebuggerLineToClient(endLine) : null,
+ 			Column = frame.Column > 0 ? ConvertDebuggerColumnToClient(frame.Column) : 0,
+ 			EndColumn = frame.EndColumn is int endColumn ? ConvertDebuggerColumnToClient(endColumn) : null,
+-			Source = frame.Source is not null ? new Source { Path = frame.Source, Name = Path.GetFileName(frame.Source), SourceReference = 0 } : null,
++			Source = frame.Source is not null ? ToProtocolSource(frame.Source, frame.SourceReference) : null,
+ 			PresentationHint = frame.IsUserCode ? null : (DapStackFrame.PresentationHintValue?)DapStackFrame.PresentationHintValue.Subtle
+ 		};
+ 		protocolFrame.IsResolved = frame.IsResolved;
+@@ -612,6 +617,34 @@ public class DebugAdapter : IDapRequestHandler
+ 		return protocolFrame;
+ 	}
+ 
++	/// A document that is not on disk gets a reference the client asks the text of; its path stays the document's path in the PDB,
++	/// so breakpoints set in it match the PDB
++	private static Source ToProtocolSource(string path, SourceReferenceInfo? reference) => new()
++	{
++		Path = path,
++		Name = Path.GetFileName(path.Replace('\\', '/')),
++		SourceReference = reference?.Reference ?? 0,
++		Origin = reference?.Origin,
++		Checksums = reference?.Checksum is { } checksum ? [new Checksum { Algorithm = new ChecksumAlgorithm(checksum.Algorithm), ChecksumValue = checksum.HashHex }] : null
++	};
++
++	private async ValueTask<DapResult<SourceResponse>> HandleSourceAsync(SourceArguments arguments)
++	{
++		var reference = arguments.Source?.SourceReference is > 0 and { } fromSource ? fromSource : arguments.SourceReference;
++		Func<CancellationToken, Task<string?>>? prepared = null;
++		var locked = await RunLocked<SourceResponse>("Failed to get the source", () =>
++		{
++			prepared = _debugger.PrepareSourceContent(reference);
++			DapResult<SourceResponse> result = prepared is null ? new DapError($"No source for reference {reference}") : new SourceResponse { Content = "" };
++			return result;
++		});
++		if (prepared is null) return locked;
++		// The download runs without the debugger's lock, so other requests are answered meanwhile
++		var content = await prepared(CancellationToken.None);
++		if (content is null) return new DapError($"The source of reference {reference} could not be downloaded or does not match its checksum");
++		return new SourceResponse { Content = content };
++	}
++
+ 	private ValueTask<DapResult<ScopesResponse>> HandleScopesAsync(ScopesArguments arguments)
+ 	{
+ 		return RunLocked<ScopesResponse>("Failed to get scopes", () => new ScopesResponse
+diff --git a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_FrameSourceInfo.cs b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_FrameSourceInfo.cs
+index bea3780..b7ededc 100644
+--- a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_FrameSourceInfo.cs
++++ b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_FrameSourceInfo.cs
+@@ -27,6 +27,8 @@ public partial class ManagedDebugger
+ 			throw new InvalidOperationException("Active frame is not an IL frame");
+ 		var function = ilFrame.Function;
+ 		var module = _modules[function.Module.BaseAddress];
++		// Symbols from a symbol server first (a search only starts when the stop may decompile); decompiled ones are replaced once they are in
++		TryLoadSymbolsFromServers(module, wait: decompileIfNeeded);
+ 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
+ 		{
+ 			// No PDB on disk — generate one via decompilation and update the module entry
+diff --git a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_RequestHandlers.cs b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_RequestHandlers.cs
+index ae3268a..4c62e69 100644
+--- a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_RequestHandlers.cs
++++ b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_RequestHandlers.cs
+@@ -512,6 +512,7 @@ public partial class ManagedDebugger
+ 				stackFrameInfo.Column = sourceInfo.Value.StartColumn;
+ 				stackFrameInfo.EndColumn = sourceInfo.Value.EndColumn;
+ 				stackFrameInfo.Source = sourceInfo.Value.FilePath;
++				stackFrameInfo.SourceReference = GetSourceReference(module, sourceInfo.Value.FilePath);
+ 				stackFrameInfo.DecompiledSourceInfo = sourceInfo.Value.DecompiledSourceInfo;
+ 			}
+ 		}
+@@ -542,7 +543,8 @@ public partial class ManagedDebugger
+ 			Source = source?.FilePath,
+ 			IsUserCode = frame.Module.IsUserCode,
+ 			IsResolved = frame.Module.MetadataReader.HasSymbols,
+-			DecompiledSourceInfo = source?.DecompiledSourceInfo
++			DecompiledSourceInfo = source?.DecompiledSourceInfo,
++			SourceReference = source is { } found ? GetSourceReference(frame.Module, found.FilePath) : null
+ 		};
+ 	}
+ 
+diff --git a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_Symbols.cs b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_Symbols.cs
+new file mode 100644
+index 0000000..a3c47b9
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_Symbols.cs
+@@ -0,0 +1,154 @@
++using ICorDebugSharp;
++using SharpDbg.Infrastructure.Symbols;
++
++namespace SharpDbg.Infrastructure.Debugger;
++
++/// <summary>A document the client cannot open from disk, and where its text comes from</summary>
++public sealed record SourceReferenceInfo(int Reference, string DocumentPath, DocumentSourceKind Kind, DocumentChecksum? Checksum, string Origin);
++
++public partial class ManagedDebugger
++{
++	private SymbolOptions? _symbolOptions;
++	private SymbolLocator? _symbolLocator;
++	private SourceLinkFetcher? _sourceLinkFetcher;
++	private readonly Dictionary<CORDB_ADDRESS, SymbolSearch> _symbolSearches = new();
++	private readonly Dictionary<(CORDB_ADDRESS Module, string Document), SourceReferenceInfo> _sourceReferencesByDocument = new();
++	private readonly Dictionary<int, (CORDB_ADDRESS Module, SourceReferenceInfo Info)> _sourceReferences = new();
++
++	/// <summary>
++	/// A stop waits for a module's symbols while the download makes progress, and decompiles when the server has sent nothing for this
++	/// long (or after <see cref="SymbolDownloadLimit"/>). The download goes on; a later stop uses it
++	/// </summary>
++	public TimeSpan SymbolDownloadStall { get; set; } = TimeSpan.FromSeconds(10);
++	public TimeSpan SymbolDownloadLimit { get; set; } = TimeSpan.FromSeconds(60);
++
++	/// <summary>How long a source request waits for a Source Link download</summary>
++	public TimeSpan SourceDownloadWait { get; set; } = TimeSpan.FromSeconds(30);
++
++	/// <summary>Messages for the user about symbol and source downloads (the debug console)</summary>
++	public event Action<string>? OnConsoleOutput;
++
++	/// <summary>Where symbols are searched for modules without a PDB next to them; set before launch or attach</summary>
++	public SymbolOptions? SymbolOptions
++	{
++		get => _symbolOptions;
++		set
++		{
++			_symbolOptions = value;
++			_symbolLocator?.Dispose();
++			_symbolLocator = value is { IsEnabled: true } ? new SymbolLocator(value, Report, _logger) : null;
++			_sourceLinkFetcher = null;
++		}
++	}
++
++	private void Report(string message) => OnConsoleOutput?.Invoke(message + Environment.NewLine);
++
++	private SourceLinkFetcher SourceLinkFetcher =>
++		_sourceLinkFetcher ??= new SourceLinkFetcher(SharedSourceHttpClient.Value, (_symbolOptions ?? new SymbolOptions()).EffectiveCachePath, Report, _logger);
++
++	private static readonly Lazy<HttpClient> SharedSourceHttpClient = new(SymbolLocator.CreateHttpClient);
++
++	/// <summary>
++	/// Loads the module's symbols from the symbol servers when they are (or, with <paramref name="wait"/>, become within
++	/// <see cref="SymbolDownloadWait"/>) downloaded. Replaces decompiled symbols. Only searches when <paramref name="wait"/> is set
++	/// </summary>
++	private bool TryLoadSymbolsFromServers(ModuleInfo module, bool wait)
++	{
++		if (_symbolLocator is null) return false;
++		if (module.MetadataReader.HasSymbols && module.SymbolsFromDecompiled is false) return false;
++		if (_symbolSearches.TryGetValue(module.BaseAddress, out var search) is false)
++		{
++			if (wait is false) return false;
++			if (_symbolLocator.Options.ShouldSearch(module.ModuleName) is false) return false;
++			if (module.MetadataReader.GetSymbolStoreKey() is not { } key) return false;
++			search = _symbolLocator.Find(module.ModuleName, key);
++			_symbolSearches[module.BaseAddress] = search;
++		}
++		if (search.Task.IsCompleted is false)
++		{
++			if (wait is false) return false;
++			var waited = System.Diagnostics.Stopwatch.StartNew();
++			while (search.Task.Wait(TimeSpan.FromMilliseconds(200)) is false)
++			{
++				if (search.SinceLastProgress < SymbolDownloadStall && waited.Elapsed < SymbolDownloadLimit) continue;
++				Report($"The symbols for '{module.ModuleName}' are still downloading: {(module.SymbolsFromDecompiled || module.MetadataReader.HasSymbols is false ? "showing decompiled code until they are in" : "they are used once they are in")}.");
++				return false;
++			}
++		}
++		if (search.Task.Result is not { } pdbPath) return false;
++		if (module.MetadataReader.TryLoadSymbols(pdbPath) is false)
++		{
++			_logger?.Invoke($"Could not read the downloaded symbols '{pdbPath}'");
++			return false;
++		}
++		module.SymbolsFromDecompiled = false;
++		ClearSourceReferences(module);
++		OnModuleChanged?.Invoke(module);
++		return true;
++	}
++
++	/// <summary>
++	/// A reference the client can ask the text of (source request), for a document that is not on disk and that the module's PDB
++	/// embeds or links to; or null
++	/// </summary>
++	private SourceReferenceInfo? GetSourceReference(ModuleInfo module, string documentPath)
++	{
++		if (File.Exists(documentPath)) return null;
++		if (_sourceReferencesByDocument.TryGetValue((module.BaseAddress, documentPath), out var existing)) return existing;
++		if (module.MetadataReader.PdbMetadataReader is not { } pdb) return null;
++		var document = DocumentSources.FindDocument(pdb, documentPath);
++		if (document.IsNil) return null;
++		var checksum = DocumentSources.GetChecksum(pdb, document);
++		SourceReferenceInfo info;
++		if (DocumentSources.TryGetEmbeddedSource(pdb, document) is not null)
++		{
++			info = new SourceReferenceInfo(_sourceReferences.Count + 1, documentPath, DocumentSourceKind.Embedded, checksum, module.SymbolsFromDecompiled ? "decompiled" : "embedded in the symbols");
++		}
++		else if (DocumentSources.TryGetSourceLinkMap(pdb)?.GetUrl(documentPath) is { } url)
++		{
++			info = new SourceReferenceInfo(_sourceReferences.Count + 1, documentPath, DocumentSourceKind.SourceLink, checksum, $"Source Link: {url}");
++		}
++		else return null;
++		_sourceReferences[info.Reference] = (module.BaseAddress, info);
++		_sourceReferencesByDocument[(module.BaseAddress, documentPath)] = info;
++		return info;
++	}
++
++	private void ClearSourceReferences(ModuleInfo module)
++	{
++		foreach (var key in _sourceReferencesByDocument.Keys.Where(key => key.Module == module.BaseAddress).ToList())
++			_sourceReferencesByDocument.Remove(key);
++	}
++
++	/// <summary>
++	/// What the text of a source reference needs, read under the debugger's lock; the download (<see cref="GetSourceContentAsync"/>) may
++	/// then run without it
++	/// </summary>
++	public Func<CancellationToken, Task<string?>>? PrepareSourceContent(int sourceReference)
++	{
++		if (_sourceReferences.TryGetValue(sourceReference, out var entry) is false) return null;
++		if (_modules.TryGetValue(entry.Module, out var module) is false || module.MetadataReader.PdbMetadataReader is not { } pdb) return null;
++		var document = DocumentSources.FindDocument(pdb, entry.Info.DocumentPath);
++		if (document.IsNil) return null;
++		if (DocumentSources.TryGetEmbeddedSource(pdb, document) is { } embedded)
++		{
++			var text = DocumentSources.Decode(embedded);
++			return _ => Task.FromResult<string?>(text);
++		}
++		if (DocumentSources.TryGetSourceLinkMap(pdb)?.GetUrl(entry.Info.DocumentPath) is not { } url) return null;
++		var checksum = DocumentSources.GetChecksum(pdb, document);
++		var fetcher = SourceLinkFetcher;
++		var wait = SourceDownloadWait;
++		return async cancellationToken =>
++		{
++			var fetch = fetcher.FetchAsync(url, checksum);
++			var finished = await Task.WhenAny(fetch, Task.Delay(wait, cancellationToken)).ConfigureAwait(false);
++			if (finished != fetch)
++			{
++				Report($"The source {url} is still downloading after {wait.TotalSeconds:0} s.");
++				return null;
++			}
++			return await fetch.ConfigureAwait(false) is { } bytes ? DocumentSources.Decode(bytes) : null;
++		};
++	}
++}
+diff --git a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_SyntheticAsyncCallerFrames.cs b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_SyntheticAsyncCallerFrames.cs
+index 1d3c144..c9b4818 100644
+--- a/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_SyntheticAsyncCallerFrames.cs
++++ b/src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_SyntheticAsyncCallerFrames.cs
+@@ -162,6 +162,7 @@ public partial class ManagedDebugger
+ 	private SourceInfo? GetSyntheticAsyncFrameSourceInfo(SyntheticAsyncCallerFrame frame, ThreadId threadId, FrameStackDepth physicalFrameStackDepth, bool decompileIfNeeded)
+ 	{
+ 		var module = frame.Module;
++		TryLoadSymbolsFromServers(module, wait: decompileIfNeeded);
+ 		if (module.MetadataReader.HasSymbols is false && decompileIfNeeded)
+ 		{
+ 			// No PDB on disk — generate one via decompilation and update the module entry
+diff --git a/src/SharpDbg.Infrastructure/Debugger/Models/Response/StackFrameInfo.cs b/src/SharpDbg.Infrastructure/Debugger/Models/Response/StackFrameInfo.cs
+index 7cd3887..3acec60 100644
+--- a/src/SharpDbg.Infrastructure/Debugger/Models/Response/StackFrameInfo.cs
++++ b/src/SharpDbg.Infrastructure/Debugger/Models/Response/StackFrameInfo.cs
+@@ -12,4 +12,6 @@ public class StackFrameInfo
+ 	public required bool IsUserCode { get; set; }
+ 	public required bool IsResolved { get; set; }
+ 	public required DecompiledSourceInfo? DecompiledSourceInfo { get; set; }
++	/// <summary>Set when the client cannot open <see cref="Source"/> from disk but can ask for its text</summary>
++	public SourceReferenceInfo? SourceReference { get; set; }
+ }
+diff --git a/src/SharpDbg.Infrastructure/Debugger/ModuleMetadataReader.cs b/src/SharpDbg.Infrastructure/Debugger/ModuleMetadataReader.cs
+index 0dc9b5f..67d1d0d 100644
+--- a/src/SharpDbg.Infrastructure/Debugger/ModuleMetadataReader.cs
++++ b/src/SharpDbg.Infrastructure/Debugger/ModuleMetadataReader.cs
+@@ -18,6 +18,7 @@ public partial class ModuleMetadataReader : IDisposable
+ 	private MetadataReader? _pdbMetadataReader;
+ 	internal MetadataReader PeMetadataReader => _peMetadataReader;
+ 	internal MetadataReader? PdbMetadataReader => _pdbMetadataReader;
++	internal Symbols.SymbolStoreKey? GetSymbolStoreKey() => Symbols.SymbolStoreKey.FromPeReader(_peReader);
+ 	private Guid? _mvid;
+ 	internal Guid Mvid => _mvid ??= _peMetadataReader.GetGuid(_peMetadataReader.GetModuleDefinition().Mvid);
+ 	public bool HasSymbols => _pdbMetadataReader is not null;
+diff --git a/src/SharpDbg.Infrastructure/Symbols/DocumentSources.cs b/src/SharpDbg.Infrastructure/Symbols/DocumentSources.cs
+new file mode 100644
+index 0000000..ecfb036
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/DocumentSources.cs
+@@ -0,0 +1,118 @@
++using System.IO.Compression;
++using System.Reflection.Metadata;
++using System.Reflection.Metadata.Ecma335;
++using System.Security.Cryptography;
++using System.Text;
++
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>Where the text of a PDB document comes from when it is not on disk</summary>
++public enum DocumentSourceKind
++{
++	None,
++	/// <summary>The PDB carries the text (EmbedAllSources, generated files, and SharpDbg's decompiled PDBs)</summary>
++	Embedded,
++	/// <summary>The PDB's Source Link map gives a URL</summary>
++	SourceLink
++}
++
++/// <summary>The checksum a PDB records for a document's text</summary>
++public sealed record DocumentChecksum(string Algorithm, byte[] Hash)
++{
++	public string HashHex => Convert.ToHexString(Hash).ToLowerInvariant();
++}
++
++/// <summary>Reads a document's text from a portable PDB: embedded, or the URL its Source Link map gives</summary>
++public static class DocumentSources
++{
++	private static readonly Guid EmbeddedSourceKind = new("0E8A571B-6926-466E-B4AD-8AB04611F5FE");
++	private static readonly Guid SourceLinkKind = new("CC110556-A091-4D38-9FEC-25AB9A351A6A");
++	private static readonly Guid Sha1 = new("ff1816ec-aa5e-4d10-87f7-6f4963833460");
++	private static readonly Guid Sha256 = new("8829d00f-11b8-4213-878b-770e8597ac16");
++
++	public static DocumentHandle FindDocument(MetadataReader pdb, string documentPath)
++	{
++		foreach (var handle in pdb.Documents)
++		{
++			if (string.Equals(pdb.GetString(pdb.GetDocument(handle).Name), documentPath, StringComparison.Ordinal)) return handle;
++		}
++		return default;
++	}
++
++	public static byte[]? TryGetEmbeddedSource(MetadataReader pdb, DocumentHandle document)
++	{
++		foreach (var handle in pdb.GetCustomDebugInformation(document))
++		{
++			var information = pdb.GetCustomDebugInformation(handle);
++			if (pdb.GetGuid(information.Kind) != EmbeddedSourceKind) continue;
++			var blob = pdb.GetBlobBytes(information.Value);
++			if (blob.Length < 4) return null;
++			var format = BitConverter.ToInt32(blob, 0);
++			// 0: not compressed; otherwise deflate, with the length of the text
++			if (format is 0) return blob[4..];
++			using var inflater = new DeflateStream(new MemoryStream(blob, 4, blob.Length - 4), CompressionMode.Decompress);
++			var text = new byte[format];
++			inflater.ReadExactly(text);
++			return text;
++		}
++		return null;
++	}
++
++	public static SourceLinkMap? TryGetSourceLinkMap(MetadataReader pdb)
++	{
++		foreach (var handle in pdb.GetCustomDebugInformation(EntityHandle.ModuleDefinition))
++		{
++			var information = pdb.GetCustomDebugInformation(handle);
++			if (pdb.GetGuid(information.Kind) != SourceLinkKind) continue;
++			return SourceLinkMap.TryParse(Encoding.UTF8.GetString(pdb.GetBlobBytes(information.Value)));
++		}
++		return null;
++	}
++
++	public static DocumentChecksum? GetChecksum(MetadataReader pdb, DocumentHandle document)
++	{
++		var entry = pdb.GetDocument(document);
++		if (entry.Hash.IsNil || entry.HashAlgorithm.IsNil) return null;
++		var algorithm = pdb.GetGuid(entry.HashAlgorithm);
++		var name = algorithm == Sha256 ? "SHA256" : algorithm == Sha1 ? "SHA1" : null;
++		return name is null ? null : new DocumentChecksum(name, pdb.GetBlobBytes(entry.Hash));
++	}
++
++	/// <summary>
++	/// The text as the PDB's checksum describes it: as given, or with its line ends made CRLF (a file built on Windows and fetched from
++	/// a repository that stores LF), or null when neither matches. Without a checksum in the PDB the text is taken as it is
++	/// </summary>
++	public static byte[]? MatchChecksum(byte[] content, DocumentChecksum? checksum)
++	{
++		if (checksum is null || Hash(checksum.Algorithm, content).AsSpan().SequenceEqual(checksum.Hash)) return content;
++		var crlf = ToCrLf(content);
++		if (crlf is not null && Hash(checksum.Algorithm, crlf).AsSpan().SequenceEqual(checksum.Hash)) return crlf;
++		return null;
++	}
++
++	public static byte[] Hash(string algorithm, byte[] content) => algorithm switch
++	{
++		"SHA256" => SHA256.HashData(content),
++		"SHA1" => SHA1.HashData(content),
++		_ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, null)
++	};
++
++	private static byte[]? ToCrLf(byte[] content)
++	{
++		if (content.AsSpan().IndexOf((byte)'\n') < 0) return null;
++		var result = new List<byte>(content.Length + content.Length / 20);
++		for (var i = 0; i < content.Length; i++)
++		{
++			if (content[i] == '\n' && (i == 0 || content[i - 1] != '\r')) result.Add((byte)'\r');
++			result.Add(content[i]);
++		}
++		return result.ToArray();
++	}
++
++	/// <summary>The text for the editor: UTF-8 unless the bytes carry another byte order mark</summary>
++	public static string Decode(byte[] content)
++	{
++		using var reader = new StreamReader(new MemoryStream(content), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
++		return reader.ReadToEnd();
++	}
++}
+diff --git a/src/SharpDbg.Infrastructure/Symbols/SourceLinkFetcher.cs b/src/SharpDbg.Infrastructure/Symbols/SourceLinkFetcher.cs
+new file mode 100644
+index 0000000..be95888
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/SourceLinkFetcher.cs
+@@ -0,0 +1,66 @@
++using System.Collections.Concurrent;
++
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>
++/// Downloads documents from the URLs of Source Link maps into the cache (&lt;cache&gt;/src/&lt;host&gt;/&lt;path&gt;) and checks them against the
++/// PDB's checksum. Each URL is fetched once per session. Never throws.
++/// </summary>
++public sealed class SourceLinkFetcher(HttpClient http, string cacheRoot, Action<string>? progress = null, Action<string>? logger = null)
++{
++	private readonly ConcurrentDictionary<string, Lazy<Task<byte[]?>>> _fetches = new();
++
++	/// <summary>The text (as the checksum describes it), or null when it could not be had or does not match</summary>
++	public Task<byte[]?> FetchAsync(string url, DocumentChecksum? checksum, CancellationToken cancellationToken = default)
++	{
++		return _fetches.GetOrAdd(url, _ => new Lazy<Task<byte[]?>>(() => Task.Run(() => FetchCoreAsync(url, checksum, cancellationToken)))).Value;
++	}
++
++	public string CachePathOf(string url)
++	{
++		var uri = new Uri(url);
++		var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Sanitize);
++		return Path.Combine([cacheRoot, "src", Sanitize(uri.Host), ..segments]);
++
++		static string Sanitize(string segment)
++		{
++			var unescaped = Uri.UnescapeDataString(segment);
++			var invalid = Path.GetInvalidFileNameChars();
++			var clean = new string(unescaped.Select(c => invalid.Contains(c) || c is ':' ? '_' : c).ToArray());
++			return clean is "." or ".." or "" ? "_" : clean;
++		}
++	}
++
++	private async Task<byte[]?> FetchCoreAsync(string url, DocumentChecksum? checksum, CancellationToken cancellationToken)
++	{
++		try
++		{
++			var cachePath = CachePathOf(url);
++			if (File.Exists(cachePath) && DocumentSources.MatchChecksum(await File.ReadAllBytesAsync(cachePath, cancellationToken).ConfigureAwait(false), checksum) is { } cached)
++				return cached;
++
++			progress?.Invoke($"Downloading source from {url}.");
++			using var response = await http.GetAsync(url, cancellationToken).ConfigureAwait(false);
++			if (response.IsSuccessStatusCode is false)
++			{
++				progress?.Invoke($"Could not download {url}: {(int)response.StatusCode} {response.ReasonPhrase}.");
++				return null;
++			}
++			var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
++			var matched = DocumentSources.MatchChecksum(bytes, checksum);
++			if (matched is null)
++			{
++				progress?.Invoke($"The source downloaded from {url} does not match the checksum in the symbols ({checksum!.Algorithm} {checksum.HashHex}).");
++				return null;
++			}
++			SymbolLocator.WriteAtomically(cachePath, matched);
++			return matched;
++		}
++		catch (Exception ex)
++		{
++			logger?.Invoke($"Source Link download of {url} failed: {ex}");
++			progress?.Invoke($"Could not download {url}: {ex.Message}");
++			return null;
++		}
++	}
++}
+diff --git a/src/SharpDbg.Infrastructure/Symbols/SourceLinkMap.cs b/src/SharpDbg.Infrastructure/Symbols/SourceLinkMap.cs
+new file mode 100644
+index 0000000..61d898e
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/SourceLinkMap.cs
+@@ -0,0 +1,68 @@
++using System.Text.Json;
++
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>
++/// A PDB's Source Link map (https://github.com/dotnet/designs/blob/main/accepted/2020/diagnostics/source-link.md): document paths,
++/// exact or as a prefix ending in *, to URLs
++/// </summary>
++public sealed class SourceLinkMap
++{
++	private readonly List<(string Path, string Url, bool IsPrefix)> _entries;
++
++	private SourceLinkMap(List<(string, string, bool)> entries) => _entries = entries;
++
++	public static SourceLinkMap? TryParse(string json)
++	{
++		try
++		{
++			using var document = JsonDocument.Parse(json);
++			if (document.RootElement.TryGetProperty("documents", out var documents) is false || documents.ValueKind is not JsonValueKind.Object) return null;
++			var entries = new List<(string, string, bool)>();
++			foreach (var property in documents.EnumerateObject())
++			{
++				if (property.Value.ValueKind is not JsonValueKind.String) continue;
++				var path = property.Name;
++				var url = property.Value.GetString()!;
++				var isPrefix = path.EndsWith('*');
++				if (isPrefix)
++				{
++					// A prefix needs its * in the URL too
++					if (url.Count(c => c == '*') != 1) continue;
++					path = path[..^1];
++				}
++				else if (url.Contains('*')) continue;
++				entries.Add((path, url, isPrefix));
++			}
++			return new SourceLinkMap(entries);
++		}
++		catch (JsonException)
++		{
++			return null;
++		}
++	}
++
++	/// <summary>The URL of a document, or null when the map has none. The longest matching prefix wins</summary>
++	public string? GetUrl(string documentPath)
++	{
++		string? best = null;
++		var bestLength = -1;
++		foreach (var (path, url, isPrefix) in _entries)
++		{
++			if (isPrefix)
++			{
++				if (path.Length > bestLength && documentPath.StartsWith(path, StringComparison.OrdinalIgnoreCase))
++				{
++					var rest = documentPath[path.Length..].Replace('\\', '/');
++					best = url.Replace("*", Uri.EscapeDataString(rest).Replace("%2F", "/"));
++					bestLength = path.Length;
++				}
++			}
++			else if (string.Equals(path, documentPath, StringComparison.OrdinalIgnoreCase))
++			{
++				return url;
++			}
++		}
++		return best;
++	}
++}
+diff --git a/src/SharpDbg.Infrastructure/Symbols/SymbolLocator.cs b/src/SharpDbg.Infrastructure/Symbols/SymbolLocator.cs
+new file mode 100644
+index 0000000..debdd46
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/SymbolLocator.cs
+@@ -0,0 +1,196 @@
++using System.Collections.Concurrent;
++using System.Reflection.Metadata;
++
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>
++/// Finds a module's portable PDB in the configured folders, the cache and on symbol servers, and keeps what it downloads in the
++/// cache. Each PDB is looked for once per session; every caller of the same key shares the search.
++/// A PDB is only used when its id matches the module's.
++/// </summary>
++public sealed class SymbolLocator : IDisposable
++{
++	private readonly SymbolOptions _options;
++	private readonly HttpClient _http;
++	private readonly bool _ownsHttpClient;
++	private readonly Action<string>? _progress;
++	private readonly Action<string>? _logger;
++	private readonly ConcurrentDictionary<string, Lazy<SymbolSearch>> _searches = new();
++	private readonly CancellationTokenSource _disposed = new();
++
++	/// <param name="progress">What the user should see in the debug console (searching, found, not found)</param>
++	public SymbolLocator(SymbolOptions options, Action<string>? progress = null, Action<string>? logger = null, HttpClient? httpClient = null)
++	{
++		_options = options;
++		_progress = progress;
++		_logger = logger;
++		_ownsHttpClient = httpClient is null;
++		_http = httpClient ?? CreateHttpClient();
++	}
++
++	public SymbolOptions Options => _options;
++
++	public static HttpClient CreateHttpClient()
++	{
++		var http = new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AutomaticDecompression = System.Net.DecompressionMethods.All })
++		{
++			Timeout = TimeSpan.FromMinutes(2)
++		};
++		http.DefaultRequestHeaders.UserAgent.ParseAdd("SharpDbg");
++		return http;
++	}
++
++	/// <summary>The path of the PDB (in a search folder or the cache), or null when no source has it. Never throws</summary>
++	public Task<string?> FindAsync(string moduleFileName, SymbolStoreKey key) => Find(moduleFileName, key).Task;
++
++	/// <summary>The search for the module's PDB, started on the first call; it tells when it last made progress</summary>
++	public SymbolSearch Find(string moduleFileName, SymbolStoreKey key)
++	{
++		return _searches.GetOrAdd(key.Key + "|" + key.Stamp, _ => new Lazy<SymbolSearch>(() =>
++		{
++			var search = new SymbolSearch();
++			search.Task = Task.Run(() => SearchAsync(moduleFileName, key, search, _disposed.Token));
++			return search;
++		})).Value;
++	}
++
++	private async Task<string?> SearchAsync(string moduleFileName, SymbolStoreKey key, SymbolSearch search, CancellationToken cancellationToken)
++	{
++		try
++		{
++			foreach (var folder in _options.Folders)
++			{
++				foreach (var candidate in new[] { Path.Combine(folder, key.PdbFileName), Path.Combine(folder, KeyPath(key)) })
++				{
++					if (IsMatchingPdb(candidate, key)) return candidate;
++				}
++			}
++
++			var cached = Path.Combine(_options.EffectiveCachePath, KeyPath(key));
++			if (IsMatchingPdb(cached, key))
++			{
++				_logger?.Invoke($"Symbols for {moduleFileName} found in the cache: {cached}");
++				return cached;
++			}
++
++			foreach (var server in _options.Servers)
++			{
++				cancellationToken.ThrowIfCancellationRequested();
++				_progress?.Invoke($"Loading symbols for '{moduleFileName}' from {server}.");
++				search.Touch();
++				var downloaded = await TryDownloadAsync(server, key, cached, search, cancellationToken).ConfigureAwait(false);
++				if (downloaded is not null)
++				{
++					_progress?.Invoke($"Loaded symbols for '{moduleFileName}' from {server}.");
++					return downloaded;
++				}
++			}
++			if (_options.Servers.Count > 0) _progress?.Invoke($"No symbols for '{moduleFileName}' found on the symbol servers.");
++			return null;
++		}
++		catch (Exception ex)
++		{
++			_logger?.Invoke($"Symbol search for {moduleFileName} failed: {ex}");
++			return null;
++		}
++	}
++
++	private async Task<string?> TryDownloadAsync(string server, SymbolStoreKey key, string cachePath, SymbolSearch search, CancellationToken cancellationToken)
++	{
++		var url = $"{server}/{key.Key}";
++		try
++		{
++			using var request = new HttpRequestMessage(HttpMethod.Get, url);
++			if (key.ChecksumHeader is { } checksums) request.Headers.TryAddWithoutValidation("SymbolChecksum", checksums);
++			using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
++			if (response.IsSuccessStatusCode is false)
++			{
++				_logger?.Invoke($"Symbol server {url}: {(int)response.StatusCode} {response.ReasonPhrase}");
++				return null;
++			}
++			search.Touch();
++			var bytes = await ReadWithProgressAsync(response, search, cancellationToken).ConfigureAwait(false);
++			if (IsMatchingPdb(bytes, key) is false)
++			{
++				_logger?.Invoke($"Symbol server {url}: the file is not the module's portable PDB");
++				return null;
++			}
++			WriteAtomically(cachePath, bytes);
++			return cachePath;
++		}
++		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
++		{
++			_logger?.Invoke($"Symbol server {url}: {ex.Message}");
++			return null;
++		}
++	}
++
++	private static async Task<byte[]> ReadWithProgressAsync(HttpResponseMessage response, SymbolSearch search, CancellationToken cancellationToken)
++	{
++		await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
++		using var buffer = new MemoryStream();
++		var chunk = new byte[81920];
++		int read;
++		while ((read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
++		{
++			buffer.Write(chunk, 0, read);
++			search.Touch();
++		}
++		return buffer.ToArray();
++	}
++
++	/// <summary>The key as a relative path, as symbol stores and their caches lay files out</summary>
++	public static string KeyPath(SymbolStoreKey key) => key.Key.Replace('/', Path.DirectorySeparatorChar);
++
++	internal static void WriteAtomically(string path, byte[] bytes)
++	{
++		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
++		var temp = $"{path}.{Guid.NewGuid():N}.tmp";
++		File.WriteAllBytes(temp, bytes);
++		File.Move(temp, path, overwrite: true);
++	}
++
++	private static bool IsMatchingPdb(string path, SymbolStoreKey key)
++	{
++		try
++		{
++			return File.Exists(path) && IsMatchingPdb(File.ReadAllBytes(path), key);
++		}
++		catch (IOException)
++		{
++			return false;
++		}
++	}
++
++	public static bool IsMatchingPdb(byte[] bytes, SymbolStoreKey key)
++	{
++		try
++		{
++			using var provider = MetadataReaderProvider.FromPortablePdbImage(System.Collections.Immutable.ImmutableArray.Create(bytes));
++			var header = provider.GetMetadataReader().DebugMetadataHeader;
++			return header is not null && new BlobContentId(header.Id) == key.PdbId;
++		}
++		catch (BadImageFormatException)
++		{
++			return false;
++		}
++	}
++
++	public void Dispose()
++	{
++		_disposed.Cancel();
++		if (_ownsHttpClient) _http.Dispose();
++	}
++}
++
++/// <summary>A running (or finished) search for one PDB</summary>
++public sealed class SymbolSearch
++{
++	private long _lastProgress = Environment.TickCount64;
++	public Task<string?> Task { get; internal set; } = null!;
++
++	/// <summary>How long ago the search last got anything: a server's answer, or bytes of a download</summary>
++	public TimeSpan SinceLastProgress => TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastProgress));
++
++	internal void Touch() => Interlocked.Exchange(ref _lastProgress, Environment.TickCount64);
++}
+diff --git a/src/SharpDbg.Infrastructure/Symbols/SymbolOptions.cs b/src/SharpDbg.Infrastructure/Symbols/SymbolOptions.cs
+new file mode 100644
+index 0000000..a89378f
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/SymbolOptions.cs
+@@ -0,0 +1,71 @@
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>
++/// Where to look for the symbols (portable PDBs) of modules that have none next to them, with the names vsdbg uses in
++/// its <c>symbolOptions</c> launch option. Without options, or with every source off, nothing is searched or downloaded.
++/// Symbols are only looked for when a stop needs a module's source, i.e. with Just My Code off or on a resolveStackFrame request.
++/// </summary>
++public sealed class SymbolOptions
++{
++	public const string MicrosoftSymbolServer = "https://msdl.microsoft.com/download/symbols";
++	public const string NuGetOrgSymbolServer = "https://symbols.nuget.org/download/symbols";
++
++	/// <summary>Symbol server URLs (http/https, SSQP) and local folders, searched in order before the two well-known servers</summary>
++	public List<string>? SearchPaths { get; set; }
++	public bool SearchMicrosoftSymbolServer { get; set; }
++	public bool SearchNuGetOrgSymbolServer { get; set; }
++	/// <summary>Where downloaded symbols (and sources) are kept, in the symbol store's layout. Default ~/.dotnet/symbolcache, as dotnet-symbol</summary>
++	public string? CachePath { get; set; }
++	public SymbolModuleFilter? ModuleFilter { get; set; }
++
++	public static string DefaultCachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".dotnet", "symbolcache");
++
++	public string EffectiveCachePath => string.IsNullOrWhiteSpace(CachePath) ? DefaultCachePath : CachePath;
++
++	public IReadOnlyList<string> Servers =>
++	[
++		..(SearchPaths ?? []).Where(IsServer).Select(server => server.TrimEnd('/')),
++		..SearchMicrosoftSymbolServer ? [MicrosoftSymbolServer] : Array.Empty<string>(),
++		..SearchNuGetOrgSymbolServer ? [NuGetOrgSymbolServer] : Array.Empty<string>(),
++	];
++
++	public IReadOnlyList<string> Folders => (SearchPaths ?? []).Where(path => IsServer(path) is false && string.IsNullOrWhiteSpace(path) is false).ToList();
++
++	public bool IsEnabled => Servers.Count > 0 || Folders.Count > 0;
++
++	private static bool IsServer(string path) =>
++		path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
++
++	/// <summary>Whether symbols for the module (a file name such as System.Private.CoreLib.dll) may be searched for</summary>
++	public bool ShouldSearch(string moduleFileName) => ModuleFilter?.Allows(moduleFileName) ?? true;
++}
++
++/// <summary>vsdbg's <c>symbolOptions.moduleFilter</c>: which modules symbols are searched for (names may use * and ?)</summary>
++public sealed class SymbolModuleFilter
++{
++	public const string LoadAllButExcluded = "loadAllButExcluded";
++	public const string LoadOnlyIncluded = "loadOnlyIncluded";
++
++	public string? Mode { get; set; }
++	public List<string>? ExcludedModules { get; set; }
++	public List<string>? IncludedModules { get; set; }
++
++	public bool Allows(string moduleFileName)
++	{
++		if (string.Equals(Mode, LoadOnlyIncluded, StringComparison.OrdinalIgnoreCase))
++			return (IncludedModules ?? []).Any(pattern => Matches(pattern, moduleFileName));
++		return (ExcludedModules ?? []).Any(pattern => Matches(pattern, moduleFileName)) is false;
++	}
++
++	/// <summary>A module name with * and ? wildcards, case-insensitive. A pattern without an extension also matches the name without its extension</summary>
++	public static bool Matches(string pattern, string moduleFileName)
++	{
++		return Wildcard(pattern, moduleFileName) || Wildcard(pattern, Path.GetFileNameWithoutExtension(moduleFileName));
++
++		static bool Wildcard(string pattern, string text)
++		{
++			var regex = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".") + "$";
++			return System.Text.RegularExpressions.Regex.IsMatch(text, regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
++		}
++	}
++}
+diff --git a/src/SharpDbg.Infrastructure/Symbols/SymbolStoreKey.cs b/src/SharpDbg.Infrastructure/Symbols/SymbolStoreKey.cs
+new file mode 100644
+index 0000000..a2d536a
+--- /dev/null
++++ b/src/SharpDbg.Infrastructure/Symbols/SymbolStoreKey.cs
+@@ -0,0 +1,45 @@
++using System.Reflection.Metadata;
++using System.Reflection.PortableExecutable;
++
++namespace SharpDbg.Infrastructure.Symbols;
++
++/// <summary>
++/// The key of a module's portable PDB in a symbol store (SSQP, the protocol of msdl.microsoft.com and symbols.nuget.org):
++/// <c>&lt;pdb name&gt;/&lt;guid&gt;ffffffff/&lt;pdb name&gt;</c>, lower case. Servers that check checksums (symbols.nuget.org)
++/// get the module's PDB checksums in the SymbolChecksum header.
++/// </summary>
++public sealed record SymbolStoreKey(string PdbFileName, Guid Guid, uint Stamp, IReadOnlyList<string> Checksums)
++{
++	public string Key
++	{
++		get
++		{
++			var name = PdbFileName.ToLowerInvariant();
++			return $"{name}/{Guid:N}ffffffff/{name}";
++		}
++	}
++
++	/// <summary>The value of the SymbolChecksum header, e.g. SHA256:0123ABCD, or null without checksums</summary>
++	public string? ChecksumHeader => Checksums.Count is 0 ? null : string.Join(";", Checksums);
++
++	/// <summary>The id a matching PDB carries in its header</summary>
++	public BlobContentId PdbId => new(Guid, Stamp);
++
++	/// <summary>The key of the portable PDB the module was built with, or null (no CodeView entry for a portable PDB)</summary>
++	public static SymbolStoreKey? FromPeReader(PEReader peReader)
++	{
++		var entries = peReader.ReadDebugDirectory();
++		// A portable PDB's CodeView entry has minor version 0x504d ("PM")
++		var codeView = entries.FirstOrDefault(entry => entry.Type is DebugDirectoryEntryType.CodeView && entry.MinorVersion is 0x504d);
++		if (codeView.Type is not DebugDirectoryEntryType.CodeView) return null;
++		var data = peReader.ReadCodeViewDebugDirectoryData(codeView);
++		var fileName = Path.GetFileName(data.Path.Replace('\\', '/'));
++		if (string.IsNullOrEmpty(fileName)) return null;
++		var checksums = entries
++			.Where(entry => entry.Type is DebugDirectoryEntryType.PdbChecksum)
++			.Select(entry => peReader.ReadPdbChecksumDebugDirectoryData(entry))
++			.Select(checksum => $"{checksum.AlgorithmName}:{Convert.ToHexString(checksum.Checksum.AsSpan())}")
++			.ToList();
++		return new SymbolStoreKey(fileName, data.Guid, codeView.Stamp, checksums);
++	}
++}
+diff --git a/tests/DebuggableConsoleApp/ClassWithListAdd.cs b/tests/DebuggableConsoleApp/ClassWithListAdd.cs
+new file mode 100644
+index 0000000..f35f0e8
+--- /dev/null
++++ b/tests/DebuggableConsoleApp/ClassWithListAdd.cs
+@@ -0,0 +1,11 @@
++namespace DebuggableConsoleApp;
++
++public static class ClassWithListAdd
++{
++	public static void Test()
++	{
++		var list = new List<int>();
++		list.Add(1);
++		var count = list.Count;
++	}
++}
+diff --git a/tests/DebuggableConsoleApp/Program.cs b/tests/DebuggableConsoleApp/Program.cs
+index 6849502..1d8aad9 100644
+--- a/tests/DebuggableConsoleApp/Program.cs
++++ b/tests/DebuggableConsoleApp/Program.cs
+@@ -61,6 +61,7 @@ public static class Program
+ 			SingleThreadExecutionClass.TestAwaitAsync().GetAwaiter().GetResult();
+ 			SingleThreadExecutionClass.TestThreadExit();
+ 			OtherThreadBreakpointDuringStepClass.Test();
++			ClassWithListAdd.Test();
+ 			GotoClass.Test();
+ 			Thread.Sleep(100);
+ 			//await Task.Delay(500);
+diff --git a/tests/SharpDbg.Cli.Tests/Helpers/LocalHttpServer.cs b/tests/SharpDbg.Cli.Tests/Helpers/LocalHttpServer.cs
+new file mode 100644
+index 0000000..5de77a5
+--- /dev/null
++++ b/tests/SharpDbg.Cli.Tests/Helpers/LocalHttpServer.cs
+@@ -0,0 +1,78 @@
++using System.Collections.Concurrent;
++using System.Net;
++using System.Net.Sockets;
++
++namespace SharpDbg.Cli.Tests.Helpers;
++
++/// <summary>A server on 127.0.0.1 for symbol and source downloads: answers from a table of paths, and records each request</summary>
++public sealed class LocalHttpServer : IDisposable
++{
++	private readonly HttpListener _listener = new();
++	private readonly Func<HttpListenerRequest, (int Status, byte[]? Body)> _respond;
++	public ConcurrentQueue<(string Path, string? SymbolChecksum)> Requests { get; } = new();
++	public string Url { get; }
++
++	public LocalHttpServer(Func<HttpListenerRequest, (int Status, byte[]? Body)> respond)
++	{
++		_respond = respond;
++		var port = FreePort();
++		Url = $"http://127.0.0.1:{port}";
++		_listener.Prefixes.Add(Url + "/");
++		_listener.Start();
++		_ = Task.Run(Serve);
++	}
++
++	public static int FreePort()
++	{
++		using var probe = new TcpListener(IPAddress.Loopback, 0);
++		probe.Start();
++		return ((IPEndPoint)probe.LocalEndpoint).Port;
++	}
++
++	private async Task Serve()
++	{
++		while (_listener.IsListening)
++		{
++			HttpListenerContext context;
++			try { context = await _listener.GetContextAsync(); }
++			catch { return; }
++			Requests.Enqueue((context.Request.Url!.AbsolutePath, context.Request.Headers["SymbolChecksum"]));
++			var (status, body) = _respond(context.Request);
++			context.Response.StatusCode = status;
++			if (body is not null) await context.Response.OutputStream.WriteAsync(body);
++			context.Response.Close();
++		}
++	}
++
++	public void Dispose() => _listener.Close();
++}
++
++/// <summary>Accepts connections and never answers, as a symbol server that hangs</summary>
++public sealed class SilentServer : IDisposable
++{
++	private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
++	private readonly List<TcpClient> _clients = [];
++	public string Url { get; }
++
++	public SilentServer()
++	{
++		_listener.Start();
++		Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
++		_ = Task.Run(async () =>
++		{
++			while (true)
++			{
++				TcpClient client;
++				try { client = await _listener.AcceptTcpClientAsync(); }
++				catch { return; }
++				lock (_clients) _clients.Add(client);
++			}
++		});
++	}
++
++	public void Dispose()
++	{
++		_listener.Stop();
++		lock (_clients) foreach (var client in _clients) client.Dispose();
++	}
++}
+diff --git a/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs b/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs
+new file mode 100644
+index 0000000..9748063
+--- /dev/null
++++ b/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs
+@@ -0,0 +1,119 @@
++using System.Diagnostics;
++using System.Security.Cryptography;
++using System.Text.Json.Nodes;
++using AwesomeAssertions;
++using SharpDbg.Cli.Tests.Helpers;
++using SharpDbg.DapProtocol;
++
++namespace SharpDbg.Cli.Tests;
++
++/// <summary>
++/// Stepping into framework code with symbolOptions: the PDB from a symbol server, the source through Source Link, and the
++/// decompiled fallback when the server does not answer. The first test needs the network (msdl.microsoft.com, GitHub) and a
++/// runtime whose symbols Microsoft publishes (Microsoft's build, not a distribution's source-built one).
++/// </summary>
++public class SymbolServerStepTests(ITestOutputHelper testOutputHelper) : IDisposable
++{
++	private static readonly string ListAddFile = Path.JoinFromGitRoot("tests", "DebuggableConsoleApp", "ClassWithListAdd.cs");
++	private const int ListAddLine = 8;
++	private readonly string _cache = Directory.CreateTempSubdirectory("sharpdbg-symbolcache-").FullName;
++
++	public void Dispose() => Directory.Delete(_cache, recursive: true);
++
++	[Fact]
++	public async Task StepIn_JustMyCodeOff_LoadsTheFrameworkSymbolsFromTheServer_AndTheSourceThroughSourceLink()
++	{
++		var symbolOptions = new JsonObject { ["searchMicrosoftSymbolServer"] = true, ["cachePath"] = _cache };
++		var (host, threadId, disposable) = await StopAtListAdd(justMyCode: false, symbolOptions);
++		using var _ = disposable;
++
++		var stop = await host.WithStepInRequest(threadId).WaitForStoppedEvent();
++		stop.Reason.Should().Be(StoppedEvent.ReasonValue.Step);
++
++		host.WithStackTraceRequest(stop.ThreadId!.Value, out var stackTrace, levels: 1);
++		var frame = stackTrace.StackFrames.Single();
++		frame.Name.Should().StartWith("System.Private.CoreLib.dll!System.Collections.Generic.List<int>.Add(");
++		var source = frame.Source!;
++		source.Path.Should().EndWith("/System/Collections/Generic/List.cs", "the path is the document's path in the PDB");
++		source.SourceReference.Should().BeGreaterThan(0, "the file is not on disk, so the client asks for its text");
++		source.Origin.Should().StartWith("Source Link: https://");
++		var checksum = source.Checksums!.Single();
++		checksum.Algorithm.Name.Should().Be("SHA256");
++
++		var module = host.ReceivedEvents.OfType<ModuleEvent>().Last(e => e.Module.Name == "System.Private.CoreLib.dll").Module;
++		module.SymbolStatus.Should().Be("Symbols loaded.");
++		module.SymbolFilePath.Should().StartWith(_cache);
++
++		var content = host.SendRequestSync(new SourceArguments { Source = source, SourceReference = source.SourceReference!.Value }).Content;
++		content.Should().Contain("public void Add(T item)");
++		var cached = Directory.EnumerateFiles(Path.Combine(_cache, "src"), "List.cs", SearchOption.AllDirectories).Single();
++		Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(cached))).Should().BeEquivalentTo(checksum.ChecksumValue, "the downloaded file is the one the runtime was built from");
++		var lines = content.Split('\n');
++		lines[frame.Line - 1].Should().Contain("_version++", "the stop is on Add's first line");
++		host.ReceivedEvents.OfType<OutputEvent>().Select(e => e.Output).Should().Contain(line => line.StartsWith("Loaded symbols for 'System.Private.CoreLib.dll' from https://msdl.microsoft.com/download/symbols."));
++	}
++
++	[Fact]
++	public async Task StepIn_JustMyCodeOff_SymbolServerDoesNotAnswer_StopsInDecompiledCodeWithoutWaitingLong()
++	{
++		using var silent = new SilentServer();
++		var symbolOptions = new JsonObject { ["searchPaths"] = new JsonArray(silent.Url), ["cachePath"] = _cache };
++		var (host, threadId, disposable) = await StopAtListAdd(justMyCode: false, symbolOptions);
++		using var _ = disposable;
++
++		var stopwatch = Stopwatch.StartNew();
++		host.WithStepInRequest(threadId);
++		await host.WaitForEvent<OutputEvent>(e => e.Output.StartsWith("The symbols for 'System.Private.CoreLib.dll' are still downloading"), TimeSpan.FromSeconds(30));
++		stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(20), "a stop waits 10 s for symbols, then decompiles");
++		// Decompiling all of System.Private.CoreLib takes a while the first time
++		var stop = await host.WaitForEvent<StoppedEvent>(timeout: TimeSpan.FromMinutes(3));
++		testOutputHelper.WriteLine($"Stopped after {stopwatch.Elapsed}");
++
++		host.WithStackTraceRequest(stop.ThreadId!.Value, out var stackTrace, levels: 1);
++		var source = stackTrace.StackFrames.Single().Source!;
++		source.Origin.Should().Be("decompiled");
++		var content = host.SendRequestSync(new SourceArguments { Source = source, SourceReference = source.SourceReference!.Value }).Content;
++		content.Should().Contain("public void Add(T item)");
++	}
++
++	[Fact]
++	public async Task StepIn_JustMyCodeOn_StepsOverFrameworkCode_AndSearchesNoSymbols()
++	{
++		using var server = new LocalHttpServer(_ => (404, null));
++		var symbolOptions = new JsonObject { ["searchPaths"] = new JsonArray(server.Url), ["cachePath"] = _cache };
++		var (host, threadId, disposable) = await StopAtListAdd(justMyCode: true, symbolOptions);
++		using var _ = disposable;
++
++		var stop = await host.WithStepInRequest(threadId).WaitForStoppedEvent();
++
++		stop.ReadStopInfo().Should().Be((ListAddFile, ListAddLine + 1, 3));
++		server.Requests.Should().BeEmpty();
++	}
++
++	private async Task<(DebugProtocolHost, int, IDisposable)> StopAtListAdd(bool justMyCode, JsonObject symbolOptions)
++	{
++		var startSuspended = true;
++		var (host, adapter, process) = TestHelper.GetRunningDebugProtocolHost(testOutputHelper, startSuspended);
++		var disposable = new Disposables(host, new ProcessKiller(process), adapter);
++		host.WithInitializeRequest();
++		var attach = DebugAdapterProcessHelper.GetAttachRequest(process.Id, justMyCode);
++		attach.AdditionalProperties!["symbolOptions"] = symbolOptions;
++		host.SendRequestSync(attach);
++		await host.WaitForInitializedEvent();
++		host
++			.WithBreakpointsRequest([ListAddLine], ListAddFile)
++			.WithConfigurationDoneRequest()
++			.WithOptionalResumeRuntime(process.Id, startSuspended);
++		var stop = await host.WaitForStoppedEvent();
++		stop.ReadStopInfo().Should().Be((ListAddFile, ListAddLine, 3));
++		return (host, stop.ThreadId!.Value, disposable);
++	}
++
++	private sealed class Disposables(params IDisposable[] disposables) : IDisposable
++	{
++		public void Dispose()
++		{
++			foreach (var disposable in disposables) disposable.Dispose();
++		}
++	}
++}
+diff --git a/tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs b/tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs
+new file mode 100644
+index 0000000..f757d4c
+--- /dev/null
++++ b/tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs
+@@ -0,0 +1,235 @@
++using System.Collections.Immutable;
++using System.IO.Compression;
++using System.Reflection.Metadata;
++using System.Reflection.Metadata.Ecma335;
++using System.Reflection.PortableExecutable;
++using System.Security.Cryptography;
++using System.Text;
++using AwesomeAssertions;
++using SharpDbg.Cli.Tests.Helpers;
++using SharpDbg.Infrastructure.Symbols;
++
++namespace SharpDbg.Cli.Tests;
++
++/// <summary>Symbol store keys, symbol downloads and the sources of documents that are not on disk, without a debuggee</summary>
++public class SymbolStoreTests : IDisposable
++{
++	private static readonly string AppDll = Path.JoinFromGitRoot("artifacts", "bin", "DebuggableConsoleApp", "debug", "DebuggableConsoleApp.dll");
++	private readonly string _work = Directory.CreateTempSubdirectory("sharpdbg-symbols-").FullName;
++
++	public void Dispose() => Directory.Delete(_work, recursive: true);
++
++	private static SymbolStoreKey AppKey()
++	{
++		using var pe = new PEReader(File.OpenRead(AppDll));
++		return SymbolStoreKey.FromPeReader(pe)!;
++	}
++
++	[Fact]
++	public void Key_IsTheSymbolStoreKeyOfThePortablePdb_WithTheChecksums()
++	{
++		var key = AppKey();
++
++		key.Key.Should().Be($"debuggableconsoleapp.pdb/{key.Guid:N}ffffffff/debuggableconsoleapp.pdb");
++		key.ChecksumHeader.Should().StartWith("SHA256:");
++		SymbolLocator.IsMatchingPdb(File.ReadAllBytes(Path.ChangeExtension(AppDll, ".pdb")), key).Should().BeTrue();
++		SymbolLocator.IsMatchingPdb(Encoding.UTF8.GetBytes("not a pdb"), key).Should().BeFalse();
++	}
++
++	[Fact]
++	public async Task Locator_DownloadsFromTheServer_WithTheChecksumHeader_AndKeepsItInTheCache()
++	{
++		var key = AppKey();
++		var pdb = File.ReadAllBytes(Path.ChangeExtension(AppDll, ".pdb"));
++		using var server = new LocalHttpServer(request => request.Url!.AbsolutePath == $"/symbols/{key.Key}" ? (200, pdb) : (404, null));
++		var cache = Path.Combine(_work, "cache");
++		var progress = new List<string>();
++
++		using (var locator = new SymbolLocator(new SymbolOptions { SearchPaths = [$"{server.Url}/symbols/"], CachePath = cache }, progress.Add))
++		{
++			var found = await locator.FindAsync("DebuggableConsoleApp.dll", key);
++
++			found.Should().Be(Path.Combine(cache, SymbolLocator.KeyPath(key)));
++			File.ReadAllBytes(found!).Should().Equal(pdb);
++			server.Requests.Should().ContainSingle().Which.SymbolChecksum.Should().Be(key.ChecksumHeader);
++			progress.Should().Equal($"Loading symbols for 'DebuggableConsoleApp.dll' from {server.Url}/symbols.", $"Loaded symbols for 'DebuggableConsoleApp.dll' from {server.Url}/symbols.");
++			(await locator.FindAsync("DebuggableConsoleApp.dll", key)).Should().Be(found, "a second search is the first one");
++		}
++
++		using var offline = new SymbolLocator(new SymbolOptions { SearchPaths = ["http://127.0.0.1:9/"], CachePath = cache });
++		(await offline.FindAsync("DebuggableConsoleApp.dll", key)).Should().Be(Path.Combine(cache, SymbolLocator.KeyPath(key)), "the cache is searched before the servers");
++		server.Requests.Should().ContainSingle();
++	}
++
++	[Fact]
++	public async Task Locator_RefusesAFileThatIsNotTheModulesPdb_AndGoesOnToTheNextServer()
++	{
++		var key = AppKey();
++		var pdb = File.ReadAllBytes(Path.ChangeExtension(AppDll, ".pdb"));
++		using var wrong = new LocalHttpServer(_ => (200, Encoding.UTF8.GetBytes("<html>login</html>")));
++		using var right = new LocalHttpServer(_ => (200, pdb));
++		using var locator = new SymbolLocator(new SymbolOptions { SearchPaths = [wrong.Url, right.Url], CachePath = Path.Combine(_work, "cache") });
++
++		var found = await locator.FindAsync("DebuggableConsoleApp.dll", key);
++
++		found.Should().NotBeNull();
++		wrong.Requests.Should().ContainSingle();
++		right.Requests.Should().ContainSingle();
++	}
++
++	[Fact]
++	public async Task Locator_FindsThePdbInASearchFolder_WithoutAServer()
++	{
++		var key = AppKey();
++		var folder = Path.Combine(_work, "folder");
++		Directory.CreateDirectory(folder);
++		File.Copy(Path.ChangeExtension(AppDll, ".pdb"), Path.Combine(folder, "DebuggableConsoleApp.pdb"));
++		using var locator = new SymbolLocator(new SymbolOptions { SearchPaths = [folder], CachePath = Path.Combine(_work, "cache") });
++
++		(await locator.FindAsync("DebuggableConsoleApp.dll", key)).Should().Be(Path.Combine(folder, "DebuggableConsoleApp.pdb"));
++	}
++
++	[Fact]
++	public async Task Locator_WithAnUnreachableServer_FindsNothing_AndSaysSo()
++	{
++		var progress = new List<string>();
++		using var locator = new SymbolLocator(new SymbolOptions { SearchPaths = ["http://127.0.0.1:9"], CachePath = Path.Combine(_work, "cache") }, progress.Add);
++
++		(await locator.FindAsync("DebuggableConsoleApp.dll", AppKey())).Should().BeNull();
++		progress.Should().EndWith("No symbols for 'DebuggableConsoleApp.dll' found on the symbol servers.");
++	}
++
++	[Fact]
++	public void Options_ListTheServersInOrder_AndTheWellKnownOnesWhenAsked()
++	{
++		new SymbolOptions().IsEnabled.Should().BeFalse("nothing is searched unless asked");
++		var options = new SymbolOptions { SearchPaths = ["https://symbols.example/", "/local/symbols"], SearchMicrosoftSymbolServer = true, SearchNuGetOrgSymbolServer = true };
++		options.Servers.Should().Equal("https://symbols.example", SymbolOptions.MicrosoftSymbolServer, SymbolOptions.NuGetOrgSymbolServer);
++		options.Folders.Should().Equal("/local/symbols");
++		options.IsEnabled.Should().BeTrue();
++	}
++
++	[Theory]
++	[InlineData(null, new[] { "Newtonsoft.*" }, null, "Newtonsoft.Json.dll", false)]
++	[InlineData(null, new[] { "Newtonsoft.*" }, null, "System.Private.CoreLib.dll", true)]
++	[InlineData("loadAllButExcluded", new[] { "system.private.corelib" }, null, "System.Private.CoreLib.dll", false)]
++	[InlineData("loadOnlyIncluded", null, new[] { "System.*.dll" }, "System.Linq.dll", true)]
++	[InlineData("loadOnlyIncluded", null, new[] { "System.*.dll" }, "Newtonsoft.Json.dll", false)]
++	[InlineData("loadOnlyIncluded", null, new[] { "Newtonsoft.Js?n.dll" }, "Newtonsoft.Json.dll", true)]
++	public void ModuleFilter_IncludesAndExcludesByNameWithWildcards(string? mode, string[]? excluded, string[]? included, string module, bool searched)
++	{
++		var options = new SymbolOptions { ModuleFilter = new SymbolModuleFilter { Mode = mode, ExcludedModules = excluded?.ToList(), IncludedModules = included?.ToList() } };
++		options.ShouldSearch(module).Should().Be(searched);
++	}
++
++	[Fact]
++	public void SourceLinkMap_MapsPrefixesAndExactPaths_TheLongestPrefixWins()
++	{
++		var map = SourceLinkMap.TryParse("""
++			{"documents": {
++				"/_/*": "https://raw.githubusercontent.com/dotnet/runtime/abc/*",
++				"/_/src/generated/*": "https://example.com/gen/*",
++				"C:\\src\\lib\\*": "https://example.com/lib/*",
++				"/_/exact.cs": "https://example.com/the-exact-file",
++				"/_/bad/*": "https://example.com/no-star"
++			}}
++			""")!;
++
++		map.GetUrl("/_/src/libraries/System.Private.CoreLib/src/System/Collections/Generic/List.cs")
++			.Should().Be("https://raw.githubusercontent.com/dotnet/runtime/abc/src/libraries/System.Private.CoreLib/src/System/Collections/Generic/List.cs");
++		map.GetUrl("/_/src/generated/File 1.cs").Should().Be("https://example.com/gen/File%201.cs");
++		map.GetUrl(@"C:\src\lib\Sub\Class.cs").Should().Be("https://example.com/lib/Sub/Class.cs");
++		map.GetUrl("/_/exact.cs").Should().Be("https://example.com/the-exact-file");
++		map.GetUrl("/elsewhere/File.cs").Should().BeNull();
++		SourceLinkMap.TryParse("not json").Should().BeNull();
++	}
++
++	[Fact]
++	public void Checksum_AcceptsTheTextAsBuilt_OrWithCrLfLineEnds_NothingElse()
++	{
++		var lf = Encoding.UTF8.GetBytes("class A\n{\n}\n");
++		var crlf = Encoding.UTF8.GetBytes("class A\r\n{\r\n}\r\n");
++
++		DocumentSources.MatchChecksum(lf, new DocumentChecksum("SHA256", SHA256.HashData(lf))).Should().Equal(lf);
++		DocumentSources.MatchChecksum(lf, new DocumentChecksum("SHA256", SHA256.HashData(crlf))).Should().Equal(crlf, "built on Windows, stored with LF in git");
++		DocumentSources.MatchChecksum(lf, new DocumentChecksum("SHA1", SHA1.HashData(crlf))).Should().Equal(crlf);
++		DocumentSources.MatchChecksum(Encoding.UTF8.GetBytes("class B\n"), new DocumentChecksum("SHA256", SHA256.HashData(lf))).Should().BeNull();
++		DocumentSources.MatchChecksum(lf, null).Should().Equal(lf, "without a checksum the text is taken as it is");
++	}
++
++	[Theory]
++	[InlineData(false)]
++	[InlineData(true)]
++	public void EmbeddedSource_IsReadFromThePdb_CompressedOrNot(bool compressed)
++	{
++		var text = Encoding.UTF8.GetBytes("// generated\nclass Generated { }\n");
++		using var provider = MetadataReaderProvider.FromPortablePdbImage(BuildPdb([("/_/obj/Generated.cs", text, Embed: true, compressed)], sourceLinkJson: null));
++		var pdb = provider.GetMetadataReader();
++		var document = DocumentSources.FindDocument(pdb, "/_/obj/Generated.cs");
++
++		DocumentSources.TryGetEmbeddedSource(pdb, document).Should().Equal(text);
++		DocumentSources.GetChecksum(pdb, document)!.Hash.Should().Equal(SHA256.HashData(text));
++		DocumentSources.FindDocument(pdb, "/_/obj/Other.cs").IsNil.Should().BeTrue();
++	}
++
++	[Fact]
++	public async Task SourceLinkFetcher_DownloadsChecksTheChecksum_AndKeepsTheFileInTheCache()
++	{
++		var text = Encoding.UTF8.GetBytes("public class List { }\n");
++		using var server = new LocalHttpServer(request => request.Url!.AbsolutePath switch
++		{
++			"/repo/sha/src/List.cs" => (200, text),
++			"/repo/sha/src/Changed.cs" => (200, Encoding.UTF8.GetBytes("changed since the build\n")),
++			_ => (404, null)
++		});
++		using var pdbProvider = MetadataReaderProvider.FromPortablePdbImage(BuildPdb([("/_/src/List.cs", text, Embed: false, false)], $$$"""{"documents":{"/_/*":"{{{server.Url}}}/repo/sha/*"}}"""));
++		var pdb = pdbProvider.GetMetadataReader();
++		var url = DocumentSources.TryGetSourceLinkMap(pdb)!.GetUrl("/_/src/List.cs")!;
++		var checksum = DocumentSources.GetChecksum(pdb, DocumentSources.FindDocument(pdb, "/_/src/List.cs"));
++		var cache = Path.Combine(_work, "cache");
++		using var http = new HttpClient();
++
++		(await new SourceLinkFetcher(http, cache).FetchAsync(url, checksum)).Should().Equal(text);
++		var cached = Path.Combine(cache, "src", "127.0.0.1", "repo", "sha", "src", "List.cs");
++		File.ReadAllBytes(cached).Should().Equal(text);
++		(await new SourceLinkFetcher(http, cache).FetchAsync(url, checksum)).Should().Equal(text);
++		server.Requests.Should().ContainSingle("the second fetcher takes the cached file");
++
++		var progress = new List<string>();
++		(await new SourceLinkFetcher(http, cache, progress.Add).FetchAsync($"{server.Url}/repo/sha/src/Changed.cs", checksum)).Should().BeNull();
++		progress.Should().Contain(line => line.Contains("does not match the checksum"));
++	}
++
++	/// A portable PDB with only documents (hash SHA-256, optionally their text embedded) and a Source Link map
++	internal static ImmutableArray<byte> BuildPdb((string Path, byte[] Text, bool Embed, bool Compressed)[] documents, string? sourceLinkJson)
++	{
++		var metadata = new MetadataBuilder();
++		var sha256 = metadata.GetOrAddGuid(new Guid("8829d00f-11b8-4213-878b-770e8597ac16"));
++		var csharp = metadata.GetOrAddGuid(new Guid("3f5162f8-07c6-11d3-9053-00c04fa302a1"));
++		foreach (var (path, text, embed, compressed) in documents)
++		{
++			var document = metadata.AddDocument(metadata.GetOrAddDocumentName(path), sha256, metadata.GetOrAddBlob(SHA256.HashData(text)), csharp);
++			if (embed is false) continue;
++			var blob = new BlobBuilder();
++			if (compressed)
++			{
++				blob.WriteInt32(text.Length);
++				using var deflated = new MemoryStream();
++				using (var deflate = new DeflateStream(deflated, CompressionLevel.Optimal, leaveOpen: true)) deflate.Write(text);
++				blob.WriteBytes(deflated.ToArray());
++			}
++			else
++			{
++				blob.WriteInt32(0);
++				blob.WriteBytes(text);
++			}
++			metadata.AddCustomDebugInformation(document, metadata.GetOrAddGuid(new Guid("0E8A571B-6926-466E-B4AD-8AB04611F5FE")), metadata.GetOrAddBlob(blob));
++		}
++		if (sourceLinkJson is not null)
++			metadata.AddCustomDebugInformation(EntityHandle.ModuleDefinition, metadata.GetOrAddGuid(new Guid("CC110556-A091-4D38-9FEC-25AB9A351A6A")), metadata.GetOrAddBlob(Encoding.UTF8.GetBytes(sourceLinkJson)));
++		var builder = new PortablePdbBuilder(metadata, ImmutableArray.Create(new int[MetadataTokens.TableCount]), default);
++		var output = new BlobBuilder();
++		builder.Serialize(output);
++		return output.ToImmutableArray();
++	}
++}
+-- 
+2.56.1
+
