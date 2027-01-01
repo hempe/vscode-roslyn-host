@@ -91,7 +91,7 @@ Debugging:
 Hooks of a host (`registerHost`, all optional):
 
 - `findFiles(globs)`: the host's project discovery, with its excludes.
-- `restore(project, { force })`: the host's restore, when the server needs one; the server waits for it.
+- `restore(project, { force })`: the host's restore for projects restored on another machine (the restore check); the server waits for it. A project never restored is restored by the server itself.
 - `assetsFile(project)`: where the project's project.assets.json is.
 - `restartDebugSession(session, config, slowStart)`: how a session that asked to restart starts again.
 

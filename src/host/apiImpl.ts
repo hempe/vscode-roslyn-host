@@ -13,7 +13,7 @@ interface Disposable {
 }
 
 interface Client {
-  sendRequest(type: unknown, params: unknown, token?: unknown): Promise<unknown>;
+  sendRequest(type: unknown, params: unknown, ...token: unknown[]): Promise<unknown>;
   sendNotification(method: string, params: unknown): Promise<void>;
 }
 
@@ -155,7 +155,10 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
     },
 
     async sendServerRequest(type, params, token) {
-      return (await running().sendRequest(type, params, token)) as never;
+      // No trailing undefined: vscode-jsonrpc would send it as a second positional parameter, and the
+      // server would look for "<method>/2".
+      const client = running();
+      return (await (token ? client.sendRequest(type, params, token) : client.sendRequest(type, params))) as never;
     },
 
     async sendServerNotification(method, params) {

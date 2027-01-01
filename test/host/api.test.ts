@@ -74,8 +74,10 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       client: () =>
         status.phase === "running"
           ? {
-              sendRequest: async (method: unknown, params: unknown) => {
-                requests.push({ method, params });
+              sendRequest: async (method: unknown, ...rest: unknown[]) => {
+                // vscode-jsonrpc sends every extra argument as a positional parameter: a trailing
+                // undefined token turns "workspace/symbol" into an unknown "workspace/symbol/2".
+                requests.push({ method, params: rest.length === 1 ? rest[0] : rest });
                 return { answer: 42 };
               },
               sendNotification: async (method: string, params: unknown) => {

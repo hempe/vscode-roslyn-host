@@ -156,18 +156,14 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     { critical: true },
   );
 
+  await step("the restore check asks the host's assetsFile hook once the projects are loaded", async () => {
+    return waitFor("an assetsFile call", 2 * MIN, () => consumer.hostCalls.find((c) => c.startsWith("assetsFile ")));
+  });
+
   await step("the client commands are registered while the server runs", async () => {
     const commands = new Set(await vscode.commands.getCommands(true));
     const missing = CLIENT_COMMANDS.filter((c) => !commands.has(c));
     assert(missing.length === 0, `missing: ${missing.join(", ")}`);
-  });
-
-  await step("the host's restore hook restored the project that was never restored", async () => {
-    // run.mjs builds only App; Web is left unrestored, so the server asks for it.
-    const call = await waitFor("a restore of Web.csproj through the host", 2 * MIN, () =>
-      consumer.hostCalls.find((c) => c.startsWith("restore ") && c.includes("Web.csproj")),
-    );
-    return call;
   });
 
   const program = await vscode.workspace.openTextDocument(paths.program);

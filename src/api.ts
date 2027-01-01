@@ -22,9 +22,10 @@ export interface CSharpLanguageServerHost {
    */
   findFiles?(globs: readonly string[]): Promise<string[]>;
   /**
-   * Restores a project. The server asks before it loads a project that was never restored, and the
-   * restore check for projects restored on another machine asks with `force`. The server waits for
-   * the promise. Default: `dotnet restore <project> [--force]`.
+   * Restores a project: for the restore check (projects restored on another machine or path, with
+   * `force`) and when the server sends `workspace/_roslyn_projectNeedsRestore`. The server waits for
+   * the promise. Default: `dotnet restore <project> [--force]`. (The pinned Roslyn server restores a
+   * project that was never restored by itself, without asking.)
    */
   restore?(projectFile: string, options: { force: boolean }): Promise<void>;
   /**
