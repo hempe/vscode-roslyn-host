@@ -165,6 +165,7 @@ async function runScenario(scenario) {
         CSLS_WORKSPACE: workspace,
         CSLS_RESULTS: results,
         CSLS_SERVER_EXTENSION: process.env.CSLS_SERVER_EXTENSION ?? "",
+        CSLS_USER_SETTINGS: path.join(settingsDir, "settings.json"),
       },
     });
   } catch (err) {

@@ -7,7 +7,7 @@
 //   gone      the same profile after that extension was removed: ours runs again
 // Results go to CSLS_RESULTS as JSON; a failed step fails the run.
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ConsumerExports } from "../../api-consumer/src/extension.js";
@@ -92,6 +92,18 @@ function withTimeout<T>(promise: Thenable<T>, ms: number, what: string): Promise
       },
     );
   });
+}
+
+/** Sets (or, with undefined, removes) a key in the profile's settings.json (CSLS_USER_SETTINGS). */
+function setUserSetting(key: string, value: unknown): void {
+  const file = process.env.CSLS_USER_SETTINGS!;
+  const settings = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  if (value === undefined) {
+    delete settings[key];
+  } else {
+    settings[key] = value;
+  }
+  writeFileSync(file, JSON.stringify(settings, null, 2));
 }
 
 const codeOf = (d: vscode.Diagnostic) => String(typeof d.code === "object" ? d.code.value : d.code);
@@ -364,6 +376,34 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     } finally {
       tracker.dispose();
       vscode.debug.removeBreakpoints([breakpoint]);
+    }
+  });
+
+  await step("a single inlay hint setting, ours or Microsoft's name, turns on names for variable arguments", async () => {
+    const doc = await vscode.workspace.openTextDocument(paths.program);
+    await vscode.window.showTextDocument(doc);
+    const line = doc.getText().split("\n").findIndex((l) => l.includes("WriteLine(greeting)"));
+    const range = new vscode.Range(line, 0, line, doc.lineAt(line).text.length);
+    const names = async () =>
+      (await vscode.commands.executeCommand<vscode.InlayHint[]>("vscode.executeInlayHintProvider", doc.uri, range))
+        .map((h) => (typeof h.label === "string" ? h.label : h.label.map((p) => p.value).join("")))
+        .filter((l) => l.trim().endsWith(":"));
+    const config = vscode.workspace.getConfiguration();
+    const ours = "csharpLanguageServer.server.inlayHints.enableInlayHintsForOtherParameters";
+    const microsoft = "dotnet.inlayHints.enableInlayHintsForOtherParameters";
+    try {
+      assert((await names()).length === 0, `a name by default: ${(await names()).join(", ")}`);
+      await config.update(ours, true, vscode.ConfigurationTarget.Global);
+      const shown = await waitFor("the parameter name with our setting", MIN, async () => ((await names()).length > 0 ? names() : undefined));
+      await config.update(ours, undefined, vscode.ConfigurationTarget.Global);
+      await waitFor("no name once it is unset", MIN, async () => ((await names()).length === 0 ? true : undefined));
+      // VS Code's API writes only contributed settings: Microsoft's goes into settings.json by hand, as a user has it.
+      setUserSetting(microsoft, true);
+      await waitFor("the parameter name with Microsoft's setting", MIN, async () => ((await names()).length > 0 ? true : undefined));
+      return `WriteLine(${shown.join(", ")}greeting)`;
+    } finally {
+      await config.update(ours, undefined, vscode.ConfigurationTarget.Global);
+      setUserSetting(microsoft, undefined);
     }
   });
 
