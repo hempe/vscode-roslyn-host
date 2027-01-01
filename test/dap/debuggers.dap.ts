@@ -537,9 +537,15 @@ for (const name of ADAPTERS) {
           const frame = await client.topFrame(stop.body?.threadId);
           assert.equal(frame?.line, line, `stopped at ${frame?.source?.path}:${frame?.line}`);
           assert.equal(path.basename(frame?.source?.path ?? ""), path.basename(file));
+          // A web app has runtime threads (thread pool, timers): on Linux none is left without a name.
+          const threads: { name: string }[] = (await client.request("threads")).body?.threads ?? [];
+          const unnamed = threads.filter((t) => /^<No name>$/i.test(t.name) || t.name.trim() === "");
+          if (process.platform === "linux") {
+            assert.deepEqual(unnamed, [], `threads without a name: ${threads.map((t) => t.name).join(", ")}`);
+          }
           await client.request("continue", { threadId: stop.body?.threadId });
           await request;
-          return `${frame?.name}`;
+          return `${frame?.name}; ${threads.length} threads: ${threads.map((t) => t.name).slice(0, 6).join(", ")}`;
         }
 
         check("breakpoint in a .cshtml (Razor Pages)", () => webBreakpoint(path.join(webDir, "Pages/Index.cshtml"), "/"));
