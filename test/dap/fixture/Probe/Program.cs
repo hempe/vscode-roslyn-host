@@ -54,6 +54,10 @@ public static class Program
         Console.WriteLine($"{text} {maybe} {none} {order.Id} {basket.raw.Count} {counter.Value} {when:yyyy} {prices.Count}"); // L:locals
         var sum = Add(2, 3); // L:stepin
         Console.WriteLine($"sum={sum}"); // L:afterstep
+        var list = new List<int>();
+        list.Add(7); // L:listadd
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(list); // L:jsonadd
+        Console.WriteLine($"json={json}"); // L:afterjson
         var total = 0;
         for (var i = 0; i < 10; i++)
         {

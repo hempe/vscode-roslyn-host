@@ -1,4 +1,4 @@
-From 28d104699b420b9a6aa064d2c0e568f8973ae35a Mon Sep 17 00:00:00 2001
+From 7f24ee40b1bd8c962328ad3a63096557c459ae6b Mon Sep 17 00:00:00 2001
 From: Hempe <hempe@live.com>
 Date: Fri, 1 Jan 2027 20:53:12 +0100
 Subject: [PATCH] Step into framework and NuGet code: symbol servers
@@ -47,9 +47,9 @@ answers: decompiled code after the stall; Just My Code on: no search, the step s
  .../DebuggableConsoleApp/ClassWithListAdd.cs  |  11 +
  tests/DebuggableConsoleApp/Program.cs         |   1 +
  .../Helpers/LocalHttpServer.cs                |  78 ++++++
- .../SymbolServerStepTests.cs                  | 119 +++++++++
+ .../SymbolServerStepTests.cs                  | 122 +++++++++
  tests/SharpDbg.Cli.Tests/SymbolStoreTests.cs  | 235 ++++++++++++++++++
- 18 files changed, 1205 insertions(+), 2 deletions(-)
+ 18 files changed, 1208 insertions(+), 2 deletions(-)
  create mode 100644 src/SharpDbg.Infrastructure/Debugger/ManagedDebugger_Symbols.cs
  create mode 100644 src/SharpDbg.Infrastructure/Symbols/DocumentSources.cs
  create mode 100644 src/SharpDbg.Infrastructure/Symbols/SourceLinkFetcher.cs
@@ -1095,10 +1095,10 @@ index 0000000..5de77a5
 +}
 diff --git a/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs b/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs
 new file mode 100644
-index 0000000..9748063
+index 0000000..104d54d
 --- /dev/null
 +++ b/tests/SharpDbg.Cli.Tests/SymbolServerStepTests.cs
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,122 @@
 +using System.Diagnostics;
 +using System.Security.Cryptography;
 +using System.Text.Json.Nodes;
@@ -1128,8 +1128,10 @@ index 0000000..9748063
 +		var (host, threadId, disposable) = await StopAtListAdd(justMyCode: false, symbolOptions);
 +		using var _ = disposable;
 +
++		var stopwatch = Stopwatch.StartNew();
 +		var stop = await host.WithStepInRequest(threadId).WaitForStoppedEvent();
 +		stop.Reason.Should().Be(StoppedEvent.ReasonValue.Step);
++		testOutputHelper.WriteLine($"Stopped after {stopwatch.Elapsed}");
 +
 +		host.WithStackTraceRequest(stop.ThreadId!.Value, out var stackTrace, levels: 1);
 +		var frame = stackTrace.StackFrames.Single();
@@ -1152,6 +1154,7 @@ index 0000000..9748063
 +		var lines = content.Split('\n');
 +		lines[frame.Line - 1].Should().Contain("_version++", "the stop is on Add's first line");
 +		host.ReceivedEvents.OfType<OutputEvent>().Select(e => e.Output).Should().Contain(line => line.StartsWith("Loaded symbols for 'System.Private.CoreLib.dll' from https://msdl.microsoft.com/download/symbols."));
++		testOutputHelper.WriteLine($"{frame.Name} line {frame.Line} path={source.Path} sourceReference={source.SourceReference} origin={source.Origin} checksum={checksum.ChecksumValue}; module: {module.SymbolStatus} {module.SymbolFilePath}");
 +	}
 +
 +	[Fact]
