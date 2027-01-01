@@ -1,0 +1,104 @@
+name: SharpDbg
+
+# Builds the SharpDbg archive the extension downloads (src/debug/sharpDbgPackage.ts) from the pinned
+# upstream commit with our patches, and checks it is byte for byte the pinned one
+# (src/debug/sharpDbgPins.ts). See RELEASING.md, "SharpDbg".
+#
+# - Pull requests and pushes that touch the build: build and compare, nothing published.
+# - By hand (`publish` ticked): also creates the release sharpdbg-<version> of this repository with the
+#   archive attached, when it does not exist yet. An existing release is never replaced: a changed
+#   build is a new version (SHARPDBG_VERSION) and a new pin.
+
+on:
+  pull_request:
+    paths:
+      - scripts/build-sharpdbg.ts
+      - scripts/sharpdbg/**
+      - src/debug/sharpDbgPackage.ts
+      - src/debug/sharpDbgPins.ts
+      - .github/workflows/sharpdbg.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/build-sharpdbg.ts
+      - scripts/sharpdbg/**
+      - src/debug/sharpDbgPackage.ts
+      - src/debug/sharpDbgPins.ts
+      - .github/workflows/sharpdbg.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create the release sharpdbg-<version> with the archive (only when the build matches the pin)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # The SDK the pin was made with: the same SDK gives the same bytes.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.101
+
+      - run: npm ci
+
+      - name: Build and compare with the pin
+        id: build
+        shell: bash
+        run: |
+          npx tsx scripts/build-sharpdbg.ts --check-pin
+          version=$(node -e "console.log(/SHARPDBG_VERSION = \"([^\"]+)\"/.exec(require('fs').readFileSync('src/debug/sharpDbgPackage.ts','utf8'))[1])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          {
+            echo "## SharpDbg $version"
+            echo "- sha512 $(sha512sum "artifacts/sharpdbg-$version.zip" | cut -d' ' -f1)"
+            echo "- the same bytes as the pin"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sharpdbg
+          path: artifacts/sharpdbg-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sharpdbg
+
+      - name: Create the release (never replace one)
+        shell: bash
+        run: |
+          tag="sharpdbg-$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::The release $tag exists already; a changed build needs a new SHARPDBG_VERSION."
+            exit 1
+          fi
+          gh release create "$tag" "sharpdbg-$VERSION.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "SharpDbg $VERSION (debugger build)" --prerelease \
+            --notes "SharpDbg (https://github.com/MattParkerDev/SharpDbg, MIT) built by .github/workflows/sharpdbg.yml from the commit and patches named in BUILD.txt inside the archive. The extension downloads it and checks its SHA-512 (src/debug/sharpDbgPins.ts). Not an extension release."

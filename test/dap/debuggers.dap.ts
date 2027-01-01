@@ -30,6 +30,9 @@ const KNOWN_GAPS: Record<AdapterName, Record<string, string>> = {
     "lambdas and LINQ in Watch": "netcoredbg's evaluator: \"Parameter / Interpolation / ArrayInitializerExpression not implemented\"",
     "Set Next Statement (gotoTargets, goto)": "netcoredbg does not announce supportsGotoTargetsRequest",
     "runInTerminal (integratedTerminal)": "netcoredbg ignores console: integratedTerminal and runs the program itself (output in the Debug Console)",
+    "exceptions: all, with the message":
+      "netcoredbg's \"all\" also stops at a first-chance exception inside the framework at the start (Just My Code on) and at one more rethrow",
+    "exceptions: a condition names the type": "netcoredbg also stops at the framework's first-chance exception at the start",
   },
   sharpdbg: {},
 };

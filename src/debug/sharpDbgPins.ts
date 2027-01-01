@@ -13,8 +13,8 @@ import { SHARPDBG_PLATFORM } from "./sharpDbgPackage.js";
 export const SHARPDBG_PINS: PinTable = {
   "0.1.22-c4a7c53-p1": {
     "any": {
-      sha512: "ae291e85f6b6020f1dbace72576504426fa9303a7c25b74fee33bb9e5741fea360e61e5b3fb41fe9e18ed4a390682b171ee0493427e1e92056852541ef75321c",
-      size: 8210416,
+      sha512: "4db03e55203fa36cf33dc489acd2afcb38d13bde91ecf38955a49ddefae549481a99a4562fea916b31392657603c5e18643452ef5da666985983a66b770206f5",
+      size: 8210725,
     },
   },
 };

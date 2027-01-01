@@ -12,7 +12,10 @@
 // nuget.config clears every other source), publish framework-dependent without the platform's
 // launcher, and zip the result with sorted entries and fixed dates. The .NET build is deterministic
 // (`ContinuousIntegrationBuild`), so the same SDK gives the same bytes: --check-pin compares them
-// with downloadPins.ts. The unpinned inputs are the SDK (the workflow pins its version) and git.
+// with sharpDbgPins.ts. The pin is of a build with Microsoft's SDK 11.0.101 (what the workflow
+// installs); a distribution's source-built SDK of the same version compiles SharpDbg's own four
+// assemblies slightly differently, so its archive differs. The unpinned inputs are the SDK (the
+// workflow pins its version) and git.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
