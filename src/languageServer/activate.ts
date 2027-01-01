@@ -16,7 +16,7 @@ import { fallbackMessage, shouldRegisterFallbackFormatter } from "./formattingFa
 
 const MS_EXTENSION_ID = "ms-dotnettools.csharp";
 
-export function activateLanguageServer(context: vscode.ExtensionContext): void {
+export function activateLanguageServer(context: vscode.ExtensionContext): { controller: LanguageServerController; state: ServerStateStore } {
   const state = new ServerStateStore();
   // `{ log: true }` because vscode-languageclient 10 requires a LogOutputChannel for its
   // `outputChannel` option. Side effect on this channel: entries get a timestamp and a level, and
@@ -102,6 +102,7 @@ export function activateLanguageServer(context: vscode.ExtensionContext): void {
   registerFallbackFormatter(state, context.subscriptions);
 
   void controller.start();
+  return { controller, state };
 }
 
 /** The language-server settings whose change needs a restart, as one comparable string. */

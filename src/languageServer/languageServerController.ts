@@ -78,6 +78,11 @@ export class LanguageServerController {
     this.restoreCheck = new RestoreCheck({ state, output, restartServer: () => this.restart() });
   }
 
+  /** The running client, for other extensions' requests (undefined while stopped or starting). */
+  get languageClient(): LanguageClient | undefined {
+    return this.client?.isRunning() ? this.client : undefined;
+  }
+
   /** Starts (or, if already starting, joins the in-flight start). */
   start(): Promise<void> {
     if (!this.starting) {
