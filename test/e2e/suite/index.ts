@@ -5,9 +5,13 @@
 //             code actions, formatting, F5 to a breakpoint, configuration and workspace switches
 //   conflict  a C# extension with its own server is installed (CSLS_CONFLICT_ID): ours stays off
 //   gone      the same profile after that extension was removed: ours runs again
+//   blazor    Blazor WebAssembly apps made from the templates (CSLS_BLAZOR_APPS): F5 through the
+//             Blazor debug type stops in a .razor component and in a .cs file in the browser, steps,
+//             shows locals, and Stop ends the app, the proxy and the browser
 // Results go to CSLS_RESULTS as JSON; a failed step fails the run.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ConsumerExports } from "../../api-consumer/src/extension.js";
@@ -140,6 +144,8 @@ export async function run(): Promise<void> {
     await own(consumer, paths);
   } else if (scenario === "conflict") {
     await conflict(consumer, paths, process.env.CSLS_CONFLICT_ID!);
+  } else if (scenario === "blazor") {
+    await blazor(consumer, JSON.parse(process.env.CSLS_BLAZOR_APPS ?? "[]") as BlazorApp[]);
   } else if (scenario === "gone") {
     await step("with the other C# extension gone, openSolution starts the server and loads the solution", async () => {
       await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
@@ -518,4 +524,191 @@ async function conflict(consumer: ConsumerExports, paths: Paths, conflictId: str
     assert(consumer.debuggerStatus().phase === "ready", JSON.stringify(consumer.debuggerStatus()));
     return consumer.debugType();
   });
+}
+
+interface BlazorApp {
+  name: string;
+  framework: string;
+  kind: "standalone" | "webapp";
+  /** The project F5 runs: the standalone app, or the Web App's server. */
+  project: string;
+  /** The WebAssembly project (the standalone app itself, or the Web App's .Client). */
+  client: string;
+}
+
+interface Stop {
+  session: vscode.DebugSession;
+  threadId: number;
+  reason: string;
+}
+
+interface Frame {
+  id: number;
+  line: number;
+  source?: { path?: string; name?: string };
+}
+
+/** A port nobody listens on now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as net.AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+function listens(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+}
+
+/**
+ * For each app: F5 with the Blazor debug type, a breakpoint in Counter.razor's @code (the timer's
+ * Tick) and one in Greeter.cs of the client project, in the browser; step over; locals; Stop ends
+ * the app (its port closes), the proxy and the browser (their ports close).
+ */
+async function blazor(consumer: ConsumerExports, apps: BlazorApp[]): Promise<void> {
+  const type = consumer.blazorWasmDebugType();
+  const browser = process.env.CSLS_BROWSER || undefined;
+  const stops: Stop[] = [];
+  const children: vscode.DebugSession[] = [];
+  const subscriptions = [
+    vscode.debug.registerDebugAdapterTrackerFactory("*", {
+      createDebugAdapterTracker: (session) => ({
+        onDidSendMessage: (m: { type: string; event?: string; body?: { threadId: number; reason: string } }) => {
+          if (m.type === "event" && m.event === "stopped" && m.body) {
+            stops.push({ session, threadId: m.body.threadId, reason: m.body.reason });
+          }
+        },
+      }),
+    }),
+    vscode.debug.onDidStartDebugSession((s) => children.push(s)),
+  ];
+  const nextStop = (after: number, ms: number): Promise<Stop> => waitFor("a stop in the browser", ms, () => stops.slice(after).find((s) => s.session.type.startsWith("pwa-")));
+  const topFrame = async (stop: Stop): Promise<Frame> => {
+    const trace = (await stop.session.customRequest("stackTrace", { threadId: stop.threadId, startFrame: 0, levels: 5 })) as { stackFrames: Frame[] };
+    return trace.stackFrames[0];
+  };
+  const locals = async (stop: Stop, frame: Frame): Promise<string[]> => {
+    const { scopes } = (await stop.session.customRequest("scopes", { frameId: frame.id })) as { scopes: { name: string; variablesReference: number }[] };
+    const names: string[] = [];
+    for (const scope of scopes.slice(0, 1)) {
+      const { variables } = (await stop.session.customRequest("variables", { variablesReference: scope.variablesReference })) as {
+        variables: { name: string; value: string }[];
+      };
+      names.push(...variables.map((v) => `${v.name}=${v.value}`));
+    }
+    return names;
+  };
+  const where = (frame: Frame | undefined): string => `${frame?.source?.path ?? frame?.source?.name ?? "?"}:${frame?.line}`;
+
+  try {
+    for (const app of apps) {
+      const label = `${app.name} (${app.framework}, ${app.kind === "standalone" ? "standalone" : "Web App with WebAssembly components"})`;
+      const counter = path.join(app.client, "Pages", "Counter.razor");
+      const greeter = path.join(app.client, "Greeter.cs");
+      const at = (file: string, line: number) => new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(file), new vscode.Position(line - 1, 0)));
+      let parent: vscode.DebugSession | undefined;
+      let appPort = 0;
+      let firstStop: Stop | undefined;
+
+      await step(`F5 (${label}): the Blazor debug type stops in Counter.razor's @code, in the browser`, async () => {
+        appPort = await freePort();
+        // Only http, on a port of this run: https needs a trusted development certificate.
+        const settingsDir = path.join(path.dirname(app.project), "Properties");
+        mkdirSync(settingsDir, { recursive: true });
+        writeFileSync(
+          path.join(settingsDir, "launchSettings.json"),
+          JSON.stringify({ profiles: { http: { commandName: "Project", applicationUrl: `http://localhost:${appPort}`, launchUrl: "counter", environmentVariables: { ASPNETCORE_ENVIRONMENT: "Development" } } } }, null, 2),
+        );
+        const razorBreakpoint = at(counter, 19);
+        vscode.debug.addBreakpoints([razorBreakpoint]);
+        const before = stops.length;
+        const started = await vscode.debug.startDebugging(vscode.workspace.workspaceFolders?.[0], {
+          type,
+          request: "launch",
+          name: `Blazor ${app.name}`,
+          project: app.project,
+          ...(browser ? { browserConfig: { runtimeExecutable: browser, runtimeArgs: ["--no-first-run", "--no-default-browser-check", "--password-store=basic"] } } : {}),
+        });
+        assert(started, "startDebugging returned false");
+        parent = vscode.debug.activeDebugSession?.parentSession ?? vscode.debug.activeDebugSession;
+        parent = children.find((s) => s.type === type && s.name === `Blazor ${app.name}`) ?? parent;
+        const stop = await nextStop(before, 4 * MIN);
+        firstStop = stop;
+        const frame = await topFrame(stop);
+        vscode.debug.removeBreakpoints([razorBreakpoint]);
+        assert(frame.line === 19 && /Counter\.razor$/.test(frame.source?.path ?? frame.source?.name ?? ""), `stopped at ${where(frame)} (reason ${stop.reason})`);
+        return `stopped at ${where(frame)}, reason ${stop.reason}`;
+      });
+
+      await step(`${label}: a breakpoint in Greeter.cs of the client project stops; locals; step over`, async () => {
+        assert(firstStop, "no first stop");
+        const greeterBreakpoint = at(greeter, 7);
+        vscode.debug.addBreakpoints([greeterBreakpoint]);
+        try {
+          const before = stops.length;
+          await firstStop.session.customRequest("continue", { threadId: firstStop.threadId });
+          const stop = await nextStop(before, MIN);
+          const frame = await topFrame(stop);
+          assert(frame.line === 7 && /Greeter\.cs$/.test(frame.source?.path ?? frame.source?.name ?? ""), `stopped at ${where(frame)}`);
+          const vars = await locals(stop, frame);
+          assert(vars.some((v) => v.startsWith("value=")), `locals: ${vars.join(", ")}`);
+          const afterStep = stops.length;
+          await stop.session.customRequest("next", { threadId: stop.threadId });
+          const stepped = await nextStop(afterStep, MIN);
+          const next = await topFrame(stepped);
+          assert(next.line === 8 && /Greeter\.cs$/.test(next.source?.path ?? next.source?.name ?? ""), `stepped to ${where(next)}`);
+          const varsAfter = await locals(stepped, next);
+          const value = Number(vars.find((v) => v.startsWith("value="))?.split("=")[1]);
+          assert(varsAfter.includes(`next=${value + 1}`), `locals after the step: ${varsAfter.join(", ")} (value was ${value})`);
+          vscode.debug.removeBreakpoints([greeterBreakpoint]);
+          await stepped.session.customRequest("continue", { threadId: stepped.threadId });
+          return `locals ${vars.join(", ")}; after the step ${varsAfter.join(", ")}`;
+        } finally {
+          vscode.debug.removeBreakpoints([greeterBreakpoint]);
+        }
+      });
+
+      await step(`${label}: Stop ends the app, the debugging proxy and the browser`, async () => {
+        assert(parent, "no Blazor session");
+        const session = parent;
+        const browserSession = children.find((s) => s.parentSession?.id === session.id && s.type.startsWith("pwa-"));
+        const devToolsPort = Number(browserSession?.configuration.port ?? 0);
+        const proxyPort = Number(/:(\d+)\{/.exec(String(browserSession?.configuration.inspectUri ?? ""))?.[1] ?? 0);
+        assert(devToolsPort > 0 && proxyPort > 0, `browser session ${JSON.stringify(browserSession?.configuration)}`);
+        assert(await listens(appPort), "the app does not listen before Stop");
+        const ended = new Promise<void>((resolve) => {
+          const sub = vscode.debug.onDidTerminateDebugSession((s) => {
+            if (s.id === session.id) {
+              sub.dispose();
+              resolve();
+            }
+          });
+        });
+        await vscode.debug.stopDebugging(session);
+        await withTimeout(ended, 30_000, "the Blazor session to end");
+        await waitFor("the app, the proxy and the browser to stop listening", 30_000, async () =>
+          !(await listens(appPort)) && !(await listens(proxyPort)) && !(await listens(devToolsPort)) ? true : undefined,
+        );
+        await waitFor("every debug session to end", 30_000, () => (vscode.debug.activeDebugSession ? undefined : true));
+        return `ports ${appPort} (app), ${proxyPort} (proxy), ${devToolsPort} (browser) closed`;
+      });
+      // A failed app leaves nothing running for the next one.
+      if (vscode.debug.activeDebugSession) {
+        await vscode.debug.stopDebugging();
+      }
+    }
+  } finally {
+    subscriptions.forEach((s) => s.dispose());
+  }
 }

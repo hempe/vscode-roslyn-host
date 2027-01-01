@@ -5,7 +5,11 @@
 //
 // Environment:
 //   CSLS_WORK            work folder (default: a fresh folder under $TMPDIR)
-//   CSLS_SCENARIOS       comma-separated subset of: own, ms, fork, gone (default: all; gone needs fork)
+//   CSLS_SCENARIOS       comma-separated subset of: own, ms, fork, gone, blazor (default: all; gone needs fork)
+//   CSLS_BLAZOR_FRAMEWORKS the frameworks the "blazor" scenario makes its apps for (default: net10.0,net11.0;
+//                        each needs its ASP.NET Core runtime, the newest an SDK that has its templates)
+//   CSLS_BROWSER         the browser the "blazor" scenario debugs in (a Chromium: Chrome, Chromium, Brave);
+//                        unset: VS Code's JavaScript debugger looks for Chrome
 //   VSCODE_EXECUTABLE    the VS Code binary (default: downloaded by @vscode/test-electron into CSLS_CACHE)
 //   CSLS_CACHE           kept between runs: the downloaded language server and debugger, VS Code (default: $CSLS_WORK/../cache)
 //   CSLS_MS_EXTENSIONS   folder with ms-dotnettools.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "ms" scenario);
@@ -39,7 +43,7 @@ const work = process.env.CSLS_WORK ? path.resolve(process.env.CSLS_WORK) : mkdte
 mkdirSync(work, { recursive: true });
 const cache = process.env.CSLS_CACHE ?? path.join(path.dirname(work), "cache");
 mkdirSync(cache, { recursive: true });
-const scenarios = (process.env.CSLS_SCENARIOS ?? "own,ms,fork,gone").split(",").map((s) => s.trim()).filter(Boolean);
+const scenarios = (process.env.CSLS_SCENARIOS ?? "own,ms,fork,gone,blazor").split(",").map((s) => s.trim()).filter(Boolean);
 
 // Tests never touch the user's own dotnet/NuGet state.
 const home = path.join(work, "home");
@@ -129,6 +133,7 @@ async function runScenario(scenario) {
 
   // The fixture, built (App only: Web stays unrestored so the server asks the host to restore it).
   const workspace = path.join(dir, "ws");
+  const blazorApps = scenario === "blazor" ? makeBlazorApps(workspace) : [];
   if (!existsSync(workspace)) {
     cpSync(path.join(here, "fixture"), workspace, { recursive: true });
     execFileSync("dotnet", ["build", path.join(workspace, "App", "App.csproj"), "-v", "q", "-nologo"], { stdio: "inherit" });
@@ -145,6 +150,8 @@ async function runScenario(scenario) {
     "security.workspace.trust.enabled": false,
     "update.mode": "none",
     "git.enabled": false,
+    // The Blazor checks need no language server (breakpoints, the debug types and Razor come from the manifest).
+    ...(scenario === "blazor" ? { "csharpLanguageServer.server.enabled": false } : {}),
   }, null, 2));
   const storage = path.join(settingsDir, "globalStorage", SERVER_ID);
   const cachedStorage = path.join(cache, "globalStorage");
@@ -166,6 +173,8 @@ async function runScenario(scenario) {
         CSLS_RESULTS: results,
         CSLS_SERVER_EXTENSION: process.env.CSLS_SERVER_EXTENSION ?? "",
         CSLS_USER_SETTINGS: path.join(settingsDir, "settings.json"),
+        CSLS_BLAZOR_APPS: JSON.stringify(blazorApps),
+        CSLS_BROWSER: process.env.CSLS_BROWSER ?? "",
       },
     });
   } catch (err) {
@@ -179,6 +188,75 @@ async function runScenario(scenario) {
   const ok = !runError && clashes.length === 0 && parsed.results.length > 0 && parsed.results.every((r) => r.ok);
   return { scenario, ok, results: parsed.results, clashes, ...(runError && !parsed.results.some((r) => !r.ok) ? { error: runError } : {}) };
 }
+
+/**
+ * The "blazor" scenario's apps, made from the SDK's templates: per framework a standalone app
+ * (`blazorwasm`) and a Blazor Web App with WebAssembly components (`blazor -int WebAssembly`). Each
+ * client gets a Counter page that counts by a timer through Greeter.Next (Greeter.cs), so a
+ * breakpoint is hit without a click. Built once (the restore is the slow part).
+ */
+function makeBlazorApps(workspace) {
+  const frameworks = (process.env.CSLS_BLAZOR_FRAMEWORKS ?? "net10.0,net11.0").split(",").map((f) => f.trim()).filter(Boolean);
+  const apps = [];
+  for (const framework of frameworks) {
+    const major = framework.replace(/^net(\d+).*$/, "$1");
+    for (const kind of ["standalone", "webapp"]) {
+      const name = `${kind === "standalone" ? "Wasm" : "Web"}${major}`;
+      const root = path.join(workspace, name);
+      const project = kind === "standalone" ? path.join(root, `${name}.csproj`) : path.join(root, name, `${name}.csproj`);
+      const client = kind === "standalone" ? root : path.join(root, `${name}.Client`);
+      const clientNamespace = kind === "standalone" ? name : `${name}.Client`;
+      apps.push({ name, framework, kind, project, client });
+      if (existsSync(path.join(root, ".made"))) {continue;}
+      rmSync(root, { recursive: true, force: true });
+      const template = kind === "standalone" ? ["blazorwasm"] : ["blazor", "--interactivity", "WebAssembly"];
+      execFileSync("dotnet", ["new", ...template, "--framework", framework, "--name", name, "--output", root, "--no-restore"], { stdio: "inherit" });
+      writeFileSync(path.join(client, "Greeter.cs"), BLAZOR_GREETER(clientNamespace));
+      writeFileSync(path.join(client, "Pages", "Counter.razor"), BLAZOR_COUNTER(kind));
+      execFileSync("dotnet", ["build", project, "-v", "q", "-nologo"], { stdio: "inherit" });
+      writeFileSync(path.join(root, ".made"), "");
+    }
+  }
+  return apps;
+}
+
+// Line numbers the suite sets breakpoints on and expects: Greeter.cs 7 and 8, Counter.razor's Tick 19.
+const BLAZOR_GREETER = (ns) => `namespace ${ns};
+
+public static class Greeter
+{
+    public static int Next(int value)
+    {
+        var next = value + 1;
+        return next;
+    }
+}
+`;
+
+// Not prerendered: the timer must run in the browser only, not in the server too.
+const BLAZOR_COUNTER = (kind) => `@page "/counter"
+${kind === "webapp" ? "@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))" : "@* standalone *@"}
+
+<PageTitle>Counter</PageTitle>
+
+<p role="status">Current count: @currentCount</p>
+
+@code {
+    private int currentCount = 0;
+    private System.Threading.Timer? timer;
+
+    protected override void OnInitialized()
+    {
+        timer = new System.Threading.Timer(_ => InvokeAsync(Tick), null, 500, 500);
+    }
+
+    private void Tick()
+    {
+        currentCount = Greeter.Next(currentCount);
+        StateHasChanged();
+    }
+}
+`;
 
 /** Fetches the conflicting extension and the .NET runtime extension it depends on; the folder holding both. */
 async function fetchConflicting(id) {
