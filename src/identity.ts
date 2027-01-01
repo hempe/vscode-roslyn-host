@@ -55,6 +55,12 @@ export const CONTEXT_KEYS = {
 /** The language client's id; VS Code reads `<id>.trace.server` for its protocol trace. */
 export const LANGUAGE_CLIENT_ID = "csharpLanguageServer.server";
 
+/**
+ * The output channel of the debugger (download, adapter start, its log). Not "C# Debugger": an
+ * extension that depends on this one may have its own channel of that name (jomblebee's F5 flow).
+ */
+export const DEBUGGER_OUTPUT_CHANNEL = `${PRODUCT_NAME}: Debugger`;
+
 /** The debug type the debugger (netcoredbg today, see debug/debuggers.ts) is registered for. */
 export const DEBUGGER_TYPE = "csharpLanguageServer.dotnet";
 
