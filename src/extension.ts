@@ -9,7 +9,8 @@ import type { CSharpLanguageServerApi } from "./api.js";
 import { DEBUG_TYPE, unpackConfig } from "./debug/debugConfig.js";
 import { DebuggerStateStore } from "./debug/debugState.js";
 import { clearDebuggerCache } from "./debug/netcoredbgDownloader.js";
-import { NetcoredbgDescriptorFactory } from "./debug/netcoredbgAdapter.js";
+import { pickDebugger } from "./debug/debuggers.js";
+import { NetcoredbgDebugger } from "./debug/netcoredbgDebugger.js";
 import { createApi } from "./host/apiImpl.js";
 import { activateLanguageServer } from "./languageServer/activate.js";
 import { COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
@@ -32,20 +33,22 @@ export function activate(context: vscode.ExtensionContext): CSharpLanguageServer
 
 export function deactivate(): void {}
 
-/** The netcoredbg adapter for DEBUG_TYPE, with restart as in the original's debug/activate.ts. */
+/** The debugger for DEBUG_TYPE (netcoredbg), with restart as in the original's debug/activate.ts. */
 function activateDebugAdapter(context: vscode.ExtensionContext): void {
   const state = new DebuggerStateStore();
   const output = vscode.window.createOutputChannel("C# Debugger");
   const toRestart = new Map<string, vscode.DebugConfiguration>();
+  const dotnetDebugger = pickDebugger([
+    new NetcoredbgDebugger(context, state, output, (session, config) => {
+      toRestart.set(session.id, config);
+    }),
+  ]);
   context.subscriptions.push(
     state,
     output,
-    vscode.debug.registerDebugAdapterDescriptorFactory(
-      DEBUG_TYPE,
-      new NetcoredbgDescriptorFactory(context, state, output, (session, config) => {
-        toRestart.set(session.id, config);
-      }),
-    ),
+    vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, {
+      createDebugAdapterDescriptor: (session) => dotnetDebugger.createDebugAdapterDescriptor(session),
+    }),
     vscode.debug.onDidTerminateDebugSession((session) => {
       if (session.type !== DEBUG_TYPE) {
         return;

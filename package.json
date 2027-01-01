@@ -17,7 +17,7 @@
   "activationEvents": [
     "onLanguage:csharp",
     "onLanguage:aspnetcorerazor",
-    "onDebugResolve:csharpLanguageServer.netcoredbg"
+    "onDebugResolve:csharpLanguageServer.dotnet"
   ],
   "contributes": {
     "languages": [
@@ -289,8 +289,8 @@
     },
     "debuggers": [
       {
-        "type": "csharpLanguageServer.netcoredbg",
-        "label": "C# (netcoredbg)",
+        "type": "csharpLanguageServer.dotnet",
+        "label": "C# (.NET)",
         "languages": [
           "csharp",
           "aspnetcorerazor"

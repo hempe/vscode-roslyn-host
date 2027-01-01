@@ -14,7 +14,7 @@ import {
   DEBUG_SECTION,
   LANGUAGE_CLIENT_ID,
   LANGUAGE_SERVER_SECTION,
-  NETCOREDBG_DEBUG_TYPE,
+  DEBUGGER_TYPE,
   STATUS_VIEW,
 } from "../src/identity.js";
 
@@ -76,10 +76,15 @@ describe("the extension's own identity", () => {
   });
 
   it("registers the debugger under its own type, which activates the extension", () => {
-    assert.deepEqual(manifest.contributes.debuggers.map((d) => d.type), [NETCOREDBG_DEBUG_TYPE]);
-    assert.ok(manifest.activationEvents.includes(`onDebugResolve:${NETCOREDBG_DEBUG_TYPE}`));
-    assert.notEqual(NETCOREDBG_DEBUG_TYPE, "csharp-netcoredbg"); // jomblebee's
-    assert.ok(!["coreclr", "clr", "dotnet", "monovsdbg"].includes(NETCOREDBG_DEBUG_TYPE)); // the C# extensions'
+    assert.deepEqual(manifest.contributes.debuggers.map((d) => d.type), [DEBUGGER_TYPE]);
+    assert.ok(manifest.activationEvents.includes(`onDebugResolve:${DEBUGGER_TYPE}`));
+    assert.ok(DEBUGGER_TYPE.startsWith(NAMESPACE));
+    assert.ok(!["coreclr", "clr", "dotnet", "monovsdbg"].includes(DEBUGGER_TYPE)); // the C# extensions'
+  });
+
+  it("does not tie the debug type to one debugger (netcoredbg is only the current one)", () => {
+    assert.doesNotMatch(DEBUGGER_TYPE, /netcoredbg/i);
+    assert.doesNotMatch(JSON.stringify(manifest.contributes.debuggers), /netcoredbg/i);
   });
 
   it("names its language client in its namespace (VS Code reads <id>.trace.server)", () => {
@@ -111,7 +116,7 @@ describe("the extension's own identity", () => {
 describe("the README", () => {
   const readme = readFileSync(path.join(root, "README.md"), "utf8");
   it("lists the new names", () => {
-    for (const name of [LANGUAGE_SERVER_SECTION, DEBUG_SECTION, NETCOREDBG_DEBUG_TYPE, STATUS_VIEW, COMMANDS.restart]) {
+    for (const name of [LANGUAGE_SERVER_SECTION, DEBUG_SECTION, DEBUGGER_TYPE, STATUS_VIEW, COMMANDS.restart]) {
       assert.ok(readme.includes(name), `README.md does not name ${name}`);
     }
   });

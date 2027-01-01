@@ -51,8 +51,8 @@ export const CONTEXT_KEYS = {
 /** The language client's id; VS Code reads `<id>.trace.server` for its protocol trace. */
 export const LANGUAGE_CLIENT_ID = "csharpLanguageServer.server";
 
-/** The debug type the netcoredbg adapter is registered for. */
-export const NETCOREDBG_DEBUG_TYPE = "csharpLanguageServer.netcoredbg";
+/** The debug type the debugger (netcoredbg today, see debug/debuggers.ts) is registered for. */
+export const DEBUGGER_TYPE = "csharpLanguageServer.dotnet";
 
 /**
  * Whether the manifest names this extension `editor.defaultFormatter` for C# and Razor. When it does,

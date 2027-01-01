@@ -46,7 +46,7 @@ All ids are in its own namespace, `csharpLanguageServer`:
 | Debugger settings | `csharpLanguageServer.debug.*` (`version`, `debuggerPath`, `logging`) |
 | Commands | `csharpLanguageServer.restart`, `.start`, `.stop`, `.showMenu`, `.showLogs`, `.openCacheFolder`, `.clearCache`, `csharpLanguageServer.debug.clearCache` |
 | Status view (Explorer) | `csharpLanguageServer.status` |
-| Debug type | `csharpLanguageServer.netcoredbg` |
+| Debug type | `csharpLanguageServer.dotnet` (netcoredbg today; the type names no debugger, so another can take its place) |
 | Protocol trace setting | `csharpLanguageServer.server.trace.server` |
 
 In jomblebee's extension the same settings are `csharpSolutionExplorer.languageServer.*` and
