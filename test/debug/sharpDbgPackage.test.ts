@@ -38,6 +38,7 @@ describe("SharpDbg package", () => {
   it("the proxy emulates nothing for SharpDbg (it has logpoints, hit counts and readable values itself)", () => {
     assert.equal(SHARPDBG_FEATURES.emulateLogpointsAndHitCounts, false);
     assert.equal(SHARPDBG_FEATURES.readableValues, false);
+    assert.equal(SHARPDBG_FEATURES.configurationDoneFailureIsSlowStart, false, "its failures are not netcoredbg's five seconds");
   });
 
   it("a start failure names SharpDbg and the way back to netcoredbg", () => {

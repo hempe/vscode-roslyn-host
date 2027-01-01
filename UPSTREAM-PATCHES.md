@@ -84,6 +84,7 @@ the stand-ins under `src/solutionExplorer/` (his real versions live in his repos
 | Commit | What | His files |
 | --- | --- | --- |
 | d2c3dca | Seam: the proxy takes the adapter's features (`AdapterFeatures`: emulated logpoints and hit counts, readable values, the start-failure message; netcoredbg's by default), the descriptor factory another engine (`DebugEngine`) | `src/debug/netcoredbgProxy.ts`, `src/debug/netcoredbgAdapter.ts` |
+| b6c5242 | Seam: `AdapterFeatures.configurationDoneFailureIsSlowStart`: only netcoredbg's failing `configurationDone` means "slower than five seconds"; another adapter's message is shown as it is (the program left behind is ended either way) | `src/debug/netcoredbgProxy.ts` |
 | 5c4d8bf | Seam: `DebuggerStatus.name` | `src/debug/debugState.ts` |
 
 Not his: `src/debug/sharpDbg*.ts`, `debuggerChoice.ts`, `debuggerSwitch.ts`, the wiring in
