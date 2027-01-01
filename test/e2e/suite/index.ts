@@ -10,7 +10,8 @@
 //             shows locals, and Stop ends the app, the proxy and the browser
 // Results go to CSLS_RESULTS as JSON; a failed step fails the run.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
 import * as net from "node:net";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -638,7 +639,11 @@ async function blazor(consumer: ConsumerExports, apps: BlazorApp[]): Promise<voi
           request: "launch",
           name: `Blazor ${app.name}`,
           project: app.project,
-          ...(browser ? { browserConfig: { runtimeExecutable: browser, runtimeArgs: ["--no-first-run", "--no-default-browser-check", "--password-store=basic"] } } : {}),
+          // A browser profile of its own per session: a browser killed in an earlier run leaves its profile locked.
+          browserConfig: {
+            userDataDir: mkdtempSync(path.join(os.tmpdir(), "csls-browser-")),
+            ...(browser ? { runtimeExecutable: browser, runtimeArgs: ["--no-first-run", "--no-default-browser-check", "--password-store=basic"] } : {}),
+          },
         });
         assert(started, "startDebugging returned false");
         parent = vscode.debug.activeDebugSession?.parentSession ?? vscode.debug.activeDebugSession;
