@@ -68,12 +68,23 @@ describe("buildServerLaunch", () => {
   });
 });
 
-describe("buildServerLaunch: telemetry", () => {
+describe("buildServerLaunch: telemetry and extension assemblies", () => {
   it("always tells the server to send no telemetry (its default is 'all')", () => {
     const { args } = buildServerLaunch({ entryPath: "/srv/lsp", kind: "exe" }, "Information", "/logs");
     const at = args.indexOf("--telemetryLevel");
     assert.ok(at >= 0, "--telemetryLevel missing");
     assert.equal(args[at + 1], "off");
+  });
+
+  it("passes each extension assembly with its own --extension, before --stdio", () => {
+    const { args } = buildServerLaunch({ entryPath: "/srv/lsp", kind: "exe" }, "Information", "/logs", undefined, ["/a/One.dll", "/b/Two.dll"]);
+    assert.deepEqual(args.slice(-5), ["--extension", "/a/One.dll", "--extension", "/b/Two.dll", "--stdio"]);
+  });
+
+  it("keeps Razor's automatic load: extension assemblies come with --csharpDesignTimePath, and Razor's own is never added", () => {
+    const { args } = buildServerLaunch({ entryPath: "/srv/lsp", kind: "exe" }, "Information", "/logs", { csharpDesignTimePath: "/rz/T.targets" }, ["/a/One.dll"]);
+    assert.ok(args.includes("--csharpDesignTimePath"));
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === "--extension"), ["/a/One.dll"]);
   });
 });
 

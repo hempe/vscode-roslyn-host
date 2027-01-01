@@ -59,6 +59,14 @@ const CONTEXT_RUNNING = CONTEXT_KEYS.running;
 const CONTEXT_MS_CONFLICT = CONTEXT_KEYS.conflict;
 const MS_CONFLICT_NOTIFIED_KEY = "languageServer.msConflictNotified";
 
+/** What the embedding extension plugs into the server it starts. */
+export interface ControllerExtras {
+  /** The extension assemblies to load (`--extension`), read at every start. */
+  serverExtensions?: () => readonly string[];
+  /** Sees the params of every request before it is sent (the project context stamps them). */
+  beforeRequest?: (params: unknown) => void;
+}
+
 export class LanguageServerController {
   private client: LanguageClient | undefined;
   private starting: Promise<void> | undefined;
@@ -79,10 +87,14 @@ export class LanguageServerController {
   /** Keeps the cached server version this window runs from out of other windows' pruning. */
   private lease: Lease | undefined;
 
+  /** The extension assemblies the latest client was launched with (`--extension`). */
+  private launchedExtensions: readonly string[] = [];
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly state: ServerStateStore,
     private readonly output: vscode.LogOutputChannel,
+    private readonly extras: ControllerExtras = {},
   ) {
     // Global commands the server's CodeLens/completions/code-actions invoke. Registered only while the
     // server runs: the C# extensions register the same ids, and the second registration throws. They
@@ -121,6 +133,19 @@ export class LanguageServerController {
     // A start under way may have read the previous value already.
     await this.starting;
     if (this.state.status.phase === "running" && this.launchedConfiguration !== getBuildConfiguration()) {
+      await this.restart();
+    }
+  }
+
+  /**
+   * Restarts a running server that was launched without one of the extension assemblies it should
+   * load now (`extras.serverExtensions`). One that is no longer wanted stays loaded until the next start.
+   */
+  async followServerExtensions(): Promise<void> {
+    // A start under way may have read the previous list already.
+    await this.starting;
+    const wanted = this.extras.serverExtensions?.() ?? [];
+    if (this.state.status.phase === "running" && wanted.some((file) => !this.launchedExtensions.includes(file))) {
       await this.restart();
     }
   }
@@ -227,7 +252,11 @@ export class LanguageServerController {
 
       registerRoslynProtocol(client, this.state, this.output, () => void this.restoreCheck.run());
       this.applyRazorState(razor, razorLoaded, client);
-      this.state.update({ phase: "running", activity: "Initializing projects…" });
+      this.state.update({
+        phase: "running",
+        activity: "Initializing projects…",
+        serverExtensions: this.launchedExtensions.length > 0 ? [...this.launchedExtensions] : undefined,
+      });
       await this.setRunningContext(true);
       await performHandshake(client, this.state);
     } catch (err) {
@@ -361,6 +390,7 @@ export class LanguageServerController {
   ): Promise<LanguageClient> {
     const generation = ++this.generation;
     this.launchedConfiguration = getBuildConfiguration();
+    this.launchedExtensions = [...(this.extras.serverExtensions?.() ?? [])];
     const client = createLanguageClient(
       server,
       logLevel,
@@ -369,6 +399,7 @@ export class LanguageServerController {
       this.launchedConfiguration,
       razor,
       () => this.handleCrash(generation),
+      { extensions: this.launchedExtensions, beforeRequest: this.extras.beforeRequest },
     );
     this.client = client;
     await client.start();

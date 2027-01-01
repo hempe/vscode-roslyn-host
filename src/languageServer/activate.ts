@@ -4,7 +4,7 @@
 // installed/removed.
 
 import * as vscode from "vscode";
-import { LanguageServerController } from "./languageServerController.js";
+import { ControllerExtras, LanguageServerController } from "./languageServerController.js";
 import { showLanguageServerMenu } from "./languageServerMenu.js";
 import { LanguageServerStatusBar, LanguageServerStatusView } from "./languageServerStatusView.js";
 import { ServerStateStore } from "./serverState.js";
@@ -17,13 +17,16 @@ import { conflictChanged, findConflict } from "./conflicts.js";
 import { CLAIMS_DEFAULT_FORMATTER, COMMANDS, LANGUAGE_SERVER_SECTION, STATUS_VIEW } from "../identity.js";
 
 
-export function activateLanguageServer(context: vscode.ExtensionContext): { controller: LanguageServerController; state: ServerStateStore } {
+export function activateLanguageServer(
+  context: vscode.ExtensionContext,
+  extras: ControllerExtras = {},
+): { controller: LanguageServerController; state: ServerStateStore } {
   const state = new ServerStateStore();
   // `{ log: true }` because vscode-languageclient 10 requires a LogOutputChannel for its
   // `outputChannel` option. Side effect on this channel: entries get a timestamp and a level, and
   // VS Code's own log-level picker filters them.
   const output = vscode.window.createOutputChannel("C# Language Server", { log: true });
-  const controller = new LanguageServerController(context, state, output);
+  const controller = new LanguageServerController(context, state, output, extras);
 
   const statusView = new LanguageServerStatusView(state);
   const statusBar = new LanguageServerStatusBar(state);

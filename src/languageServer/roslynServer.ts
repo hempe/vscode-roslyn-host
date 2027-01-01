@@ -31,18 +31,27 @@ export interface RazorLaunch {
   csharpDesignTimePath: string;
 }
 
-/** `--telemetryLevel off` always: the server's default is `all`. */
+/**
+ * `extensions`: assemblies other extensions want loaded into the server (Roslyn's `--extension`, the
+ * C# extension's `csharpExtensionLoadPaths`), one `--extension` each. Never Razor's own (see above).
+ *
+ * `--telemetryLevel off` always: the server's default is `all`.
+ */
 export function buildServerLaunch(
   server: Pick<ResolvedServer, "entryPath" | "kind" | "dotnetPath">,
   logLevel: string,
   logDir: string,
   razor?: RazorLaunch,
+  extensions: readonly string[] = [],
 ): ServerLaunch {
   const serverArgs = [`--logLevel=${logLevel}`, "--telemetryLevel", "off", "--extensionLogDirectory", logDir];
   if (razor) {
     // No `--extension`: the built-in-Razor server auto-loads its Razor extension; passing it here breaks
     // the Razor source-generator wiring (see the RazorLaunch doc above).
     serverArgs.push("--csharpDesignTimePath", razor.csharpDesignTimePath);
+  }
+  for (const extension of extensions) {
+    serverArgs.push("--extension", extension);
   }
   serverArgs.push("--stdio");
   if (server.kind === "dll") {

@@ -33,6 +33,14 @@ import { editorConfigCutPathMessage, isLibrarySource, reportInformationAsHint } 
 import { keepRazorInlayHint, resolveServerOption } from "./serverConfiguration.js";
 import { COMMANDS, LANGUAGE_CLIENT_ID, LANGUAGE_SERVER_SECTION } from "../identity.js";
 
+/** What an embedding extension adds to the client (languageServerController.ts passes them on). */
+export interface ClientExtras {
+  /** Extension assemblies to load into the server (`--extension`). */
+  extensions?: readonly string[];
+  /** Sees (and may change) the params of every request the client sends, before it goes out. */
+  beforeRequest?: (params: unknown) => void;
+}
+
 /**
  * Builds the LSP client for the Roslyn server. When `razor` is supplied, the server is launched with
  * the Razor cohost extension so it handles `.razor`/`.cshtml` itself (Stufe 2); otherwise the client
@@ -58,8 +66,9 @@ export function createLanguageClient(
   configuration: string,
   razor?: RazorLaunch,
   onCrash?: () => void,
+  extras: ClientExtras = {},
 ): LanguageClient {
-  const launch = buildServerLaunch(server, logLevel, logDir, razor);
+  const launch = buildServerLaunch(server, logLevel, logDir, razor, extras.extensions);
   // Roslyn's build host runs design-time builds, which start MSBuild worker nodes of their own —
   // same lifetime problem as our `dotnet build`, so the server inherits the same policy.
   const env = buildServerEnv(msbuildEnv(), configuration, server.runtimeEnv);
@@ -92,6 +101,14 @@ export function createLanguageClient(
       },
     },
     middleware: {
+      ...(extras.beforeRequest
+        ? {
+            sendRequest: (type, params, token, next) => {
+              extras.beforeRequest?.(params);
+              return next(type, params, token);
+            },
+          } satisfies Pick<NonNullable<LanguageClientOptions["middleware"]>, "sendRequest">
+        : {}),
       // Roslyn pulls its options via workspace/configuration using editorconfig-style section names.
       // serverConfiguration.ts answers the ones we have settings for; null keeps the server's default.
       workspace: {

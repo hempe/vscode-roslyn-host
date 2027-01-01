@@ -40,6 +40,8 @@ export interface ServerStatus {
    * attempted but is unavailable (offline or incompatible), so Razor stays highlighting-only.
    */
   razor?: { loaded: boolean; version?: string; detail?: string };
+  /** The extension assemblies the running server was started with (`--extension`), if any. */
+  serverExtensions?: string[];
 }
 
 /** Small observable store around a single `ServerStatus`. */
