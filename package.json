@@ -333,6 +333,18 @@
         "category": "C# Language Server"
       },
       {
+        "command": "csharpLanguageServer.rerunSourceGenerators",
+        "title": "Rerun Source Generators",
+        "category": "C# Language Server",
+        "enablement": "csharpLanguageServer.running"
+      },
+      {
+        "command": "csharpLanguageServer.changeProjectContext",
+        "title": "Change Project Context…",
+        "category": "C# Language Server",
+        "enablement": "csharpLanguageServer.running && editorLangId == csharp"
+      },
+      {
         "command": "csharpLanguageServer.debug.clearCache",
         "title": "Clear Debugger Cache",
         "category": "C# Language Server"

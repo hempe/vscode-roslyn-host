@@ -14,6 +14,8 @@ import type { ConsumerExports } from "../../api-consumer/src/extension.js";
 
 const CONSUMER = "placeholder-test.csharp-language-server-api-consumer";
 const SERVER = "placeholder.csharp-language-server";
+const CHANGE_PROJECT_CONTEXT = "csharpLanguageServer.changeProjectContext";
+const RERUN_SOURCE_GENERATORS = "csharpLanguageServer.rerunSourceGenerators";
 const CLIENT_COMMANDS = [
   "roslyn.client.nestedCodeAction",
   "roslyn.client.fixAllCodeAction",
@@ -106,6 +108,7 @@ export async function run(): Promise<void> {
     razor: path.join(ws, "Web", "Components", "Counter.razor"),
     dll: path.join(ws, "App", "bin", "Debug", "net10.0", "App.dll"),
     shapes: path.join(ws, "App", "Shapes.cs"),
+    shared: path.join(ws, "Multi", "Shared.cs"),
   };
   let consumer!: ConsumerExports;
 
@@ -141,7 +144,7 @@ export async function run(): Promise<void> {
   }
 }
 
-type Paths = Record<"sln" | "app" | "web" | "program" | "razor" | "dll" | "shapes", string>;
+type Paths = Record<"sln" | "app" | "web" | "program" | "razor" | "dll" | "shapes" | "shared", string>;
 
 /**
  * A server extension assembly (CSLS_SERVER_EXTENSION: Shinobi .NET Studio's Shinobi.Refactorings.dll
@@ -362,6 +365,30 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       tracker.dispose();
       vscode.debug.removeBreakpoints([breakpoint]);
     }
+  });
+
+  await step("Change Project Context reads a multi-targeted file for net8.0: its #if NET8_0 error appears", async () => {
+    const shared = await vscode.workspace.openTextDocument(paths.shared);
+    await vscode.window.showTextDocument(shared);
+    const cs0029 = () => vscode.languages.getDiagnostics(shared.uri).find((d) => codeOf(d) === "CS0029");
+    // First the default context (net10.0): the server has analysed the file when any diagnostic pull answered.
+    const before = await waitFor("the contexts of Shared.cs", 3 * MIN, async () => {
+      const label = await vscode.commands.executeCommand<string | undefined>(CHANGE_PROJECT_CONTEXT, shared.uri, { projectName: "Multi", tfm: "net10.0" });
+      return label;
+    });
+    assert(!cs0029(), "CS0029 already in the net10.0 context");
+    const chosen = await vscode.commands.executeCommand<string | undefined>(CHANGE_PROJECT_CONTEXT, shared.uri, { projectName: "Multi", tfm: "net8.0" });
+    assert(chosen === "Multi (net8.0)", `chosen: ${chosen}`);
+    const found = await waitFor("CS0029 in the net8.0 context", 2 * MIN, cs0029);
+    const back = await vscode.commands.executeCommand<string | undefined>(CHANGE_PROJECT_CONTEXT, shared.uri, { projectName: "Multi", tfm: "net10.0" });
+    await waitFor("CS0029 gone again in the net10.0 context", 2 * MIN, () => (cs0029() ? undefined : true));
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    return `${before} > ${chosen} (${codeOf(found)} line ${found.range.start.line + 1}) > ${back}`;
+  });
+
+  await step("Rerun Source Generators reaches the running server", async () => {
+    await vscode.commands.executeCommand(RERUN_SOURCE_GENERATORS);
+    assert(consumer.status().phase === "running", `phase ${consumer.status().phase}`);
   });
 
   await step("setBuildConfiguration restarts the server with Release, and back with Debug", async () => {

@@ -35,6 +35,10 @@ export const COMMANDS = {
   status: "csharpLanguageServer.internal.status",
   /** Internal: applies one sub-action of a nested code action without a QuickPick. */
   applyNestedCodeAction: "csharpLanguageServer.internal.applyNestedCodeAction",
+  /** Runs every source generator again (extension.ts). */
+  rerunSourceGenerators: "csharpLanguageServer.rerunSourceGenerators",
+  /** Picks the project (and target framework) a file is read in (languageServer/projectContext.ts). */
+  changeProjectContext: "csharpLanguageServer.changeProjectContext",
   /** Deletes the downloaded netcoredbg (registered in extension.ts). */
   debugClearCache: "csharpLanguageServer.debug.clearCache",
 } as const;
@@ -79,3 +83,6 @@ export const SERVER_EXTENSION_MANIFEST_KEY = "csharpExtensionLoadPaths";
  * its components need Microsoft's brokered services); they are not loaded into ours.
  */
 export const SERVER_EXTENSION_SKIPPED_PUBLISHERS: readonly string[] = ["ms-dotnettools"];
+
+/** The language status item that shows a C# file's project context (languageServer/projectContextPicker.ts). */
+export const PROJECT_CONTEXT_STATUS = "csharpLanguageServer.projectContext";

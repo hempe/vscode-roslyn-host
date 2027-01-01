@@ -15,6 +15,9 @@ import { createApi } from "./host/apiImpl.js";
 import { currentHost } from "./host/hostWorkspace.js";
 import { manifestServerExtensions, ServerExtensionRegistry } from "./host/serverExtensions.js";
 import { activateLanguageServer } from "./languageServer/activate.js";
+import { rerunSourceGenerators } from "./languageServer/sourceGenerators.js";
+import { ProjectContexts } from "./languageServer/projectContext.js";
+import { registerProjectContext } from "./languageServer/projectContextPicker.js";
 import { COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
 import { setBuildConfiguration } from "./solutionExplorer/buildConfiguration/buildConfigurationState.js";
 
@@ -24,8 +27,18 @@ export function activate(context: vscode.ExtensionContext): CSharpLanguageServer
   // Before the first start: the assemblies installed extensions list in their manifests.
   const readManifests = () => serverExtensions.setManifestPaths(manifestServerExtensions(vscode.extensions.all).filter((file) => existsSync(file)));
   readManifests();
-  const { controller, state } = activateLanguageServer(context, { serverExtensions: () => serverExtensions.paths() });
+  const projectContexts = new ProjectContexts();
+  const { controller, state } = activateLanguageServer(context, {
+    serverExtensions: () => serverExtensions.paths(),
+    beforeRequest: (params) => projectContexts.stamp(params),
+  });
   context.subscriptions.push(
+    registerProjectContext(() => controller.languageClient, state, projectContexts),
+    vscode.commands.registerCommand(COMMANDS.rerunSourceGenerators, async () => {
+      if (!(await rerunSourceGenerators(controller.languageClient))) {
+        void vscode.window.showInformationMessage("The C# language server is not running, so there are no source generators to run.");
+      }
+    }),
     vscode.extensions.onDidChange(() => {
       if (readManifests()) {
         void controller.followServerExtensions();
