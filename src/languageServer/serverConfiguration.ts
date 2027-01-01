@@ -17,10 +17,10 @@ export type ReadExplicit = (fullKey: string) => unknown;
 const noExplicit: ReadExplicit = () => undefined;
 
 /**
- * Setting groups the server reads again after `workspace/didChangeConfiguration`, which the client
- * sends on its own: changing them needs no restart.
+ * Setting groups (and single settings) the server reads again after `workspace/didChangeConfiguration`,
+ * which the client sends on its own: changing them needs no restart.
  */
-export const LIVE_SETTINGS = ["inlayHints", "codeLens", "navigation", "formatting"] as const;
+export const LIVE_SETTINGS = ["inlayHints", "codeLens", "navigation", "formatting", "loadProjectsOnDemand"] as const;
 
 type ParameterNames = "none" | "literals" | "all";
 type Types = "none" | "var" | "all";
@@ -31,7 +31,6 @@ const allNames = (read: ReadSetting): boolean => parameterNames(read) === "all";
 const types = (read: ReadSetting): Types => read<Types>("inlayHints.types", "var");
 const varTypes = (read: ReadSetting): boolean => types(read) !== "none";
 const allTypes = (read: ReadSetting): boolean => types(read) === "all";
-const scope = (read: ReadSetting): string => read("diagnosticsScope", "openFiles");
 
 /**
  * One setting per inlay hint option of the server, as Microsoft's C# extension has them: `key` is ours
@@ -100,9 +99,44 @@ function inlayHintOn(option: string, read: ReadSetting, explicit: ReadExplicit):
   return setting ? inlayHintValue(setting, read, explicit) === true : false;
 }
 
-const OPTIONS: Record<string, (read: ReadSetting) => string | boolean> = {
-  "background_analysis.dotnet_analyzer_diagnostics_scope": scope,
-  "background_analysis.dotnet_compiler_diagnostics_scope": scope,
+/** The values the server's two diagnostics scopes take (its enum names, as Microsoft's extension sends them). */
+const SCOPES = ["openFiles", "fullSolution", "none"];
+const scopeValue = (value: unknown): string | undefined => (typeof value === "string" && SCOPES.includes(value) ? value : undefined);
+
+/**
+ * The server has a scope for analyzers and one for the compiler. Ours (`diagnosticsScope`) sets both
+ * where someone set it; else Microsoft's setting of the same scope
+ * (`dotnet.backgroundAnalysis.analyzerDiagnosticsScope` / `.compilerDiagnosticsScope`); else ours,
+ * whose default is `openFiles`.
+ */
+const scope =
+  (microsoft: string) =>
+  (read: ReadSetting, explicit: ReadExplicit): string =>
+    scopeValue(explicit(languageServerSetting("diagnosticsScope"))) ??
+    scopeValue(explicit(microsoft)) ??
+    scopeValue(read("diagnosticsScope", "openFiles")) ??
+    "openFiles";
+
+/**
+ * Whether the server loads the project of a file it opens that no loaded project has (it walks up from
+ * the file's folder to the first project file). The server's own default is on, which loads projects
+ * the host left out (unloaded ones, those outside a solution filter). Microsoft's C# extension answers
+ * off (`dotnet.projects.loadOnDemand`), and so do we, except in loadMode `openProjects`, which loads the
+ * projects of the files open at the start and so wants those of files opened later too.
+ */
+const loadOnDemand = (read: ReadSetting, explicit: ReadExplicit): boolean =>
+  bool(explicit(languageServerSetting("loadProjectsOnDemand"))) ??
+  bool(explicit("dotnet.projects.loadOnDemand")) ??
+  read<string>("loadMode", "auto") === "openProjects";
+
+const OPTIONS: Record<string, (read: ReadSetting, explicit: ReadExplicit) => string | boolean> = {
+  "background_analysis.dotnet_analyzer_diagnostics_scope": scope("dotnet.backgroundAnalysis.analyzerDiagnosticsScope"),
+  "background_analysis.dotnet_compiler_diagnostics_scope": scope("dotnet.backgroundAnalysis.compilerDiagnosticsScope"),
+  "projects.dotnet_load_on_demand": loadOnDemand,
+  // A loose file with top-level statements and no `#:` directive, outside any project's folder: whether
+  // the server reports its semantic errors. Its default is on; Microsoft's extension answers off.
+  "projects.dotnet_enable_file_based_programs_when_ambiguous": (_read, explicit) =>
+    bool(explicit("dotnet.projects.enableFileBasedProgramsWhenAmbiguous")) ?? false,
   "code_lens.dotnet_enable_references_code_lens": (read) => read("codeLens.references", true),
   "code_lens.dotnet_enable_tests_code_lens": (read) => read("codeLens.tests", true),
   "formatting.dotnet_organize_imports_on_format": (read) => read("formatting.sortUsings", true),
@@ -128,7 +162,7 @@ export function resolveServerOption(
   if (inlay) {
     return inlayHintValue(inlay, read, explicit);
   }
-  return Object.hasOwn(OPTIONS, name) ? OPTIONS[name](read) : null;
+  return Object.hasOwn(OPTIONS, name) ? OPTIONS[name](read, explicit) : null;
 }
 
 /** `var name`, `foreach (var name`, `out var name` or a name inside `var (a, b)`, up to the name. */
