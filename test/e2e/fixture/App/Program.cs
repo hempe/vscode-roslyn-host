@@ -11,6 +11,8 @@ public static class Program
         {
             count += i; // HIT
         }
+        var numbers = new System.Collections.Generic.List<int>();
+        numbers.Add(count); // STEP INTO
         return 0;
     }
 }
