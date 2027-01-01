@@ -40,7 +40,8 @@ import { localServerKind, RazorLaunch } from "./roslynServer.js";
 import { HtmlDocumentManager } from "./razor/htmlDocumentManager.js";
 import { registerRazorEndpoints } from "./razor/razorEndpoints.js";
 import { ServerStateStore } from "./serverState.js";
-import { Conflict, conflictDetail, findConflict } from "./conflicts.js";
+import { Conflict, conflictDetail, dependsOn, findConflict } from "./conflicts.js";
+import { EXTENSION_ID } from "./formatterContribution.js";
 import { whileRunning } from "./whileRunning.js";
 import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
@@ -167,7 +168,7 @@ export class LanguageServerController {
       return;
     }
 
-    const conflict = findConflict((id) => vscode.extensions.getExtension(id) !== undefined);
+    const conflict = findConflict(runsOwnServer);
     if (conflict) {
       this.state.set({ phase: "msExtConflict", conflictWith: conflict, detail: conflictDetail(conflict) });
       await this.setRunningContext(false);
@@ -560,4 +561,13 @@ function dllFallback(server: ResolvedServer): ResolvedServer | undefined {
   }
   const dll = path.join(server.dir, "Microsoft.CodeAnalysis.LanguageServer.dll");
   return existsSync(dll) ? { ...server, entryPath: dll, kind: "dll" } : undefined;
+}
+
+/**
+ * Whether the extension `id` is enabled and runs its own C# language server: not when it depends on
+ * this extension (then it uses ours).
+ */
+export function runsOwnServer(id: string): boolean {
+  const extension = vscode.extensions.getExtension(id);
+  return extension !== undefined && !dependsOn(extension.packageJSON, EXTENSION_ID);
 }

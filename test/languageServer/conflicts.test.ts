@@ -4,7 +4,7 @@
 
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { conflictChanged, conflictDetail, findConflict } from "../../src/languageServer/conflicts.js";
+import { conflictChanged, conflictDetail, dependsOn, findConflict } from "../../src/languageServer/conflicts.js";
 import { CONFLICTING_EXTENSIONS } from "../../src/identity.js";
 
 const enabled = (...ids: string[]) => (id: string) => ids.includes(id);
@@ -30,6 +30,31 @@ describe("findConflict", () => {
     const first = CONFLICTING_EXTENSIONS[0].id;
     const ids = CONFLICTING_EXTENSIONS.map((e) => e.id).reverse();
     assert.equal(findConflict(enabled(...ids))?.id, first);
+  });
+});
+
+describe("dependsOn", () => {
+  // An extension that lists this one in extensionDependencies uses our server instead of its own
+  // (jomblebee's extension after the switch), so it is no conflict.
+  const ours = "placeholder.csharp-language-server";
+
+  it("is true when extensionDependencies names this extension, in any case", () => {
+    assert.equal(dependsOn({ extensionDependencies: [ours] }, ours), true);
+    assert.equal(dependsOn({ extensionDependencies: ["Placeholder.CSharp-Language-Server"] }, ours), true);
+  });
+
+  it("is false without the dependency, or without a usable manifest", () => {
+    assert.equal(dependsOn({ extensionDependencies: ["ms-dotnettools.vscode-dotnet-runtime"] }, ours), false);
+    assert.equal(dependsOn({}, ours), false);
+    assert.equal(dependsOn(undefined, ours), false);
+    assert.equal(dependsOn({ extensionDependencies: "not a list" }, ours), false);
+  });
+
+  it("lets findConflict skip an extension that depends on this one", () => {
+    const jomblebee = "jomblebee.jomblebee-csharp-solution-explorer";
+    const manifests: Record<string, unknown> = { [jomblebee]: { extensionDependencies: [ours] } };
+    const isConflict = (id: string) => id === jomblebee && !dependsOn(manifests[id], ours);
+    assert.equal(findConflict(isConflict), undefined);
   });
 });
 

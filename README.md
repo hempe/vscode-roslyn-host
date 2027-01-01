@@ -22,8 +22,9 @@ while one of these is enabled:
 
 - Microsoft's C# extension (`ms-dotnettools.csharp`)
 - the Open VSX C# extension (`muhammad-sammy.csharp`)
-- jomblebee's C# Solution Explorer (`jomblebee.jomblebee-csharp-solution-explorer`), which still
-  bundles its own copy of this server
+- jomblebee's C# Solution Explorer (`jomblebee.jomblebee-csharp-solution-explorer`), while it still
+  bundles its own copy of this server (a version that lists this extension in
+  `extensionDependencies` uses this server and is no conflict)
 
 Its status view says which one, and it starts on its own once that extension is disabled or
 uninstalled.
