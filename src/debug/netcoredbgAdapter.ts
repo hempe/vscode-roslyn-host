@@ -45,11 +45,7 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
       this.state.update({ phase: "debugging", activity: undefined, detail: undefined });
       return new vscode.DebugAdapterInlineImplementation(new DevServerAdapter(devServer, restart));
     }
-    const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-    const logging = config.get<boolean>("logging", false);
-
-    const binaryPath = await this.resolveBinary(config);
-    const { command, args } = buildAdapterExecutable(binaryPath, logging);
+    const { command, args } = await this.acquireAdapter();
     this.output.appendLine(`Starting debug adapter: ${command} ${args.join(" ")}`);
     this.state.update({ phase: "debugging", activity: undefined, detail: undefined });
     // Spawned by us rather than by VS Code, so `threads` responses can be given readable names, and
@@ -58,6 +54,14 @@ export class NetcoredbgDescriptorFactory implements vscode.DebugAdapterDescripto
     return new vscode.DebugAdapterInlineImplementation(
       new NetcoredbgProxyAdapter(command, args, this.output, externalAttachFrom(session.configuration), restart, slowStart),
     );
+  }
+
+  /** Finds or downloads netcoredbg: the command and arguments that start it as a debug adapter. */
+  async acquireAdapter(): Promise<{ command: string; args: string[] }> {
+    const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+    const logging = config.get<boolean>("logging", false);
+    const binaryPath = await this.resolveBinary(config);
+    return buildAdapterExecutable(binaryPath, logging);
   }
 
   private async resolveBinary(config: vscode.WorkspaceConfiguration): Promise<string> {
