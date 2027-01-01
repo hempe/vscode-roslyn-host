@@ -8,6 +8,7 @@ import {
   fallbackMessage,
   shouldRegisterFallbackFormatter,
 } from "../../src/languageServer/formattingFallback.js";
+import { languageServerSetting } from "../../src/identity.js";
 
 describe("shouldRegisterFallbackFormatter", () => {
   it("stands down once the real client owns the providers", () => {
@@ -31,7 +32,7 @@ describe("fallbackMessage", () => {
   it("explains the server being switched off", () => {
     const message = fallbackMessage("disabled");
     assert.ok(message);
-    assert.match(message, /csharpSolutionExplorer\.languageServer\.enabled/);
+    assert.ok(message.includes(languageServerSetting("enabled")));
   });
 
   it("explains a failed start", () => {

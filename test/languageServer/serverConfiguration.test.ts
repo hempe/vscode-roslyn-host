@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
 import { LIVE_SETTINGS, keepRazorInlayHint, resolveServerOption, type ReadSetting } from "../../src/languageServer/serverConfiguration.js";
+import { LANGUAGE_SERVER_SECTION } from "../../src/identity.js";
 
 const settings =
   (values: Record<string, unknown> = {}): ReadSetting =>
@@ -86,7 +87,7 @@ test("other languages and options without a setting keep the server's default", 
 test("every live setting group exists in the manifest", () => {
   const manifest = readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8");
   for (const group of LIVE_SETTINGS) {
-    assert.ok(manifest.includes(`"csharpSolutionExplorer.languageServer.${group}.`), group);
+    assert.ok(manifest.includes(`"${LANGUAGE_SERVER_SECTION}.${group}.`), group);
   }
 });
 
