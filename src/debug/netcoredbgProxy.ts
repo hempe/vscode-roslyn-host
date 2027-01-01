@@ -83,6 +83,10 @@ export const NETCOREDBG_FEATURES: AdapterFeatures = {
   startFailureMessage,
 };
 
+function pick(args: Record<string, unknown> | undefined, keys: string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.filter((key) => args?.[key] !== undefined).map((key) => [key, args?.[key]]));
+}
+
 export interface ExternalAttach {
   processId: number;
   program?: string;
@@ -355,7 +359,12 @@ export class NetcoredbgProxyAdapter implements vscode.DebugAdapter {
       return {
         ...candidate,
         command: "attach",
-        arguments: { processId: this.externalAttach.processId, program: this.externalAttach.program },
+        // The debugger's own options go along; the rest of the launch (args, env, console) is the terminal's
+        arguments: {
+          ...pick(candidate.arguments, ["justMyCode", "symbolOptions"]),
+          processId: this.externalAttach.processId,
+          program: this.externalAttach.program,
+        },
       } as vscode.DebugProtocolMessage;
     }
 
