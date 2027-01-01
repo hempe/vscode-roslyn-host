@@ -37,6 +37,16 @@ Not his: `src/host/serverExtensions.ts`, the API member `addServerExtensions`, a
 `src/languageServer/{sourceGenerators,projectContext,projectContextPicker}.ts` (new files he could
 take as they are, with his ids in `identity.ts`).
 
+## Branch `api-gaps` (what jomblebee's switch to this extension found)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 97ebe59 | Seam: the debugger's output channel name in `identity.ts` (`DEBUGGER_OUTPUT_CHANNEL`, his value "C# Debugger"); the start-failure message names it | `src/debug/netcoredbgPackage.ts` (and `src/identity.ts`) |
+
+Not his: the API members `closeSolution` and `copySettings`, `registerHost`'s `opensWorkspace`
+(`src/host/`, the stand-in `activeSolution.ts`), `launchProblem` in `src/debug/debuggers.ts`, and
+`api/`.
+
 ## Branch `windows-tests` (tests on Windows)
 
 | Commit | What | His files |

@@ -21,14 +21,27 @@ yours that lists this one in `extensionDependencies` is not a conflict.
 
 ## 2. Get the API
 
-Copy [src/api.ts](src/api.ts) into your repository (types only; it imports nothing at run time).
-Keep one small module that talks to it, so the rest of your code does not change:
+The API's types are in [api/index.ts](api/index.ts): one file that imports nothing at run time
+(only `vscode`'s types). Either:
+
+- copy it into your repository, or
+- install the package in [api/](api/) (`csharp-language-server-api`; not on npm yet) and let your
+  bundler take its two constants in.
+
+It also holds the extension id and the API version, so the id is in one place in your code:
 
 ```ts
-const extension = vscode.extensions.getExtension<CSharpLanguageServerApi>("placeholder.csharp-language-server");
+import { API_VERSION, EXTENSION_ID, type CSharpLanguageServerApi } from "./csharpLanguageServerApi";
+
+const extension = vscode.extensions.getExtension<CSharpLanguageServerApi>(EXTENSION_ID);
 const api = await extension!.activate();
-if (api.apiVersion !== 1) { /* tell the user to update */ }
+if (api.apiVersion !== API_VERSION) { /* tell the user to update one of the two */ }
 ```
+
+Your `package.json` still names the id in `extensionDependencies` (a manifest cannot import it).
+When the extension gets its real id, those two places change.
+
+Keep one small module that talks to the API, so the rest of your code does not change.
 
 ## 3. Tell it what to load
 
@@ -37,16 +50,23 @@ if (api.apiVersion !== 1) { /* tell the user to update */ }
 | One solution is active | `api.openSolution(file)` |
 | Several solutions, none chosen yet | `api.awaitSolutionChoice(candidates)` |
 | Loose projects | `api.openProjects(files)` |
-| No solution | nothing: the server finds the projects (through `findFiles`, below) |
+| No solution (at start) | `api.closeSolution()`: the server finds the projects (through `findFiles`, below) |
+| The solution went away (closed, deleted) | `api.closeSolution()` |
 | Build configuration (Debug, Release) | `api.setBuildConfiguration(name)` at start and on each change |
 
 Call them again on every change. They reject when the user's `loadMode` setting never loads what
 you asked for; log that and go on.
 
+The server starts when this extension activates, which is before yours. So that its first load is
+your choice and not the projects it finds by itself, register your host first, with
+`opensWorkspace: true` (next section). The first load then waits for your first call from the table
+(at most 30 seconds). Without a solution, that call is `closeSolution()`.
+
 ## 4. Plug in what you do better
 
-`api.registerHost({...})`, every hook optional:
+`api.registerHost({...})`, every hook optional. Call it first thing in your `activate`:
 
+- `opensWorkspace: true`: you tell the server what to load (section 3); its first load waits for you.
 - `findFiles(globs)`: your project discovery, with your excludes.
 - `restore(project, { force })`: your restore, so it shows in your UI.
 - `assetsFile(project)`: where `project.assets.json` is, if you know about moved `obj` folders.
@@ -63,6 +83,9 @@ Dispose the registration when you deactivate.
   and resolves your own attributes (`project`, `launchProfile`, ...) into those.
 - Your `debuggers` contribution can use the same `type`: VS Code merges it with this one's, so your
   attributes appear in `launch.json` IntelliSense.
+- `program` is not required in `launch.json`, so your project-based configurations get no warning.
+  Your provider fills it in; a launch that still has no `program` when it starts fails with a
+  message that says so.
 - Debug adapter trackers and `onDidTerminateDebugSession` checks use `api.debugType`.
 - Old `launch.json` files with your former type keep working with a resolve-only provider:
 
@@ -99,17 +122,47 @@ Keep your C# grammar and snippets if you have them.
 ## 8. Your users' settings
 
 This extension's settings have their own names: `csharpLanguageServer.server.*` and
-`csharpLanguageServer.debug.{version,debuggerPath,logging}`. Copy the old values once:
+`csharpLanguageServer.debug.{version,debuggerPath,logging}`. Copy the old values once, at activation:
 
-- `inspect()` each old key, write the value to the new key in the same scope (user, workspace)
-  where the new one is not set yet;
-- remember that you did (`globalState` for user settings, `workspaceState` for the workspace);
-- where a user set `editor.defaultFormatter` to your extension for `[csharp]` or
-  `[aspnetcorerazor]`, set it to this one;
-- the old entries cannot be removed (VS Code does not write settings no extension declares); say so
+```ts
+const copied = await api.copySettings([
+  { from: "myExtension.languageServer.logLevel", to: "csharpLanguageServer.server.logLevel" },
+  { from: "myExtension.debug.logging", to: "csharpLanguageServer.debug.logging" },
+]);
+for (const c of copied) output.appendLine(`Moved ${c.from} to ${c.to} (${c.scope} settings).`);
+```
+
+- It copies a value in the user's settings and in the workspace's (not per folder) where the new
+  key is not set there yet.
+- Each move runs once per machine (user settings) and once per workspace; this extension remembers
+  it. A value the user changes or removes later is not copied back.
+- It refuses a `to` that is not one of this extension's settings.
+- Where a user set `editor.defaultFormatter` to your extension for `[csharp]` or
+  `[aspnetcorerazor]`, set it to this one yourself (a language-specific value; `copySettings` does
+  not move those).
+- The old entries cannot be removed (VS Code does not write settings no extension declares); say so
   in your changelog.
 
-## 9. Tests
+## 9. Defaults that differ
+
+What a user of your bundled server notices when nothing is set. Keep your behaviour with
+`configurationDefaults` in your manifest where you want it.
+
+| What | This extension | jomblebee's extension (0.25.1) |
+| --- | --- | --- |
+| `diagnosticsScope` | `openFiles` | `fullSolution` |
+| `editor.defaultFormatter` for `[csharp]`, `[aspnetcorerazor]` | not claimed: VS Code picks the only C# formatter | his extension |
+| `editor.formatOnType` for `[aspnetcorerazor]` | not set (VS Code's default, off) | `true` |
+| `editor.tabCompletion` for `[csharp]`, `[aspnetcorerazor]` | not set | `onlySnippets` |
+| `loadMode` `auto` with no host solution | every project the server finds | his active solution (his discovery) |
+| Debugger output channel | "C# Language Server: Debugger" | "C# Debugger" (the server's is "C# Language Server" in both) |
+| Debug type | `csharpLanguageServer.dotnet` | `csharp-netcoredbg` |
+
+Every other server and debugger setting has the same default under its new name. His
+`solutionPath` and the F5 settings (`debug.handleF5`, `f5Console`, `buildBeforeLaunch`, ...) have no
+counterpart here: they stay his.
+
+## 10. Tests
 
 - Test runs that start VS Code with `--disable-extensions` also disable an installed dependency.
   Load this extension as a second development extension instead:
@@ -121,14 +174,7 @@ This extension's settings have their own names: `csharpLanguageServer.server.*` 
 
 ## What it does not do yet
 
-Places where your extension still has to do it itself, or take care:
-
-- There is no call to go back to "no solution" once you opened one.
-- The server starts when this extension activates, before your first `openSolution`; a fast start
-  can load the projects once before your solution arrives.
-- Some defaults differ from what a bundled server had (`diagnosticsScope` is `openFiles` here);
-  keep yours with `configurationDefaults` in your manifest.
-- Its launch attributes mark `program` as required, which `launch.json` IntelliSense may also ask of
-  your own configurations.
-- Its debugger log is an output channel named "C# Debugger"; if yours has the same name, users see
-  two.
+- Settings cannot move by themselves: each dependent calls `copySettings`, and the old entries
+  stay in users' `settings.json` as unknown settings.
+- A dependent that registers its host after the server's first load (an activation event later than
+  this extension's) gets the restart it always got: `opensWorkspace` waits only from registration on.
