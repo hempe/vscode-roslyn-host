@@ -16,4 +16,6 @@
 - The API's types, the extension id and the API version in `api/`, a module with no run-time imports that dependents copy or install.
 - `program` is no longer required in launch configurations (another extension's provider may fill it in); a launch without one says so when it starts.
 - The debugger's output channel is "C# Language Server: Debugger".
+- Windows: open files belong to their projects again (diagnostics, completion from other files, project contexts): file URIs reach the server as `file:///c:/…`, not `file:///c%3A/…`.
+- Windows: `openProjects` settles when the server reports the paths with a lower-case drive letter.
 - Debug type `csharpLanguageServer.blazorwasm` (API `blazorWasmDebugType`): Blazor WebAssembly apps, standalone or in a Blazor Web App, debugged in the browser through VS Code's JavaScript debugger and the debugging proxy from nuget.org (pinned per .NET major, .NET 8 to 11). No C# extension needed.

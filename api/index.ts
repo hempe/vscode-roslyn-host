@@ -155,7 +155,8 @@ export interface CSharpLanguageServerApi {
 
   /**
    * Loads these projects instead of a solution (their references load with them). Settles like
-   * `openSolution`, once `status.projects` lists them. Rejects on an empty list, a file that is not a
+   * `openSolution`, once `status.projects` lists them (on Windows with VS Code's spelling: the drive
+   * letter in lower case; compare without case there). Rejects on an empty list, a file that is not a
    * .csproj/.vbproj/.fsproj or does not exist, and when `loadMode` is `solution` or `openProjects`.
    */
   openProjects(projectFiles: readonly string[]): Promise<void>;

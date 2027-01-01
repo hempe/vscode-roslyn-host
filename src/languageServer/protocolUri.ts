@@ -10,6 +10,12 @@
 // the Problems panel froze on part of the solution. Microsoft's C# extension sends every URI
 // unencoded; here only these documents are, so file URIs (and paths such as "C# Solution Explorer")
 // keep the encoding the server has always received.
+//
+// Except for a Windows drive letter's colon: VS Code writes `file:///c%3A/Users/...`, which .NET's
+// System.Uri reads as the path "/c:/Users/..." (Microsoft's C# extension notes the same). The server
+// then matched no open document to the solution's: each one was a miscellaneous file, with no
+// diagnostics beyond syntax, no completion from other files and no project contexts. The colon goes
+// as `:`; the rest of the path keeps its encoding.
 
 /** The URI scheme of Roslyn's source-generated documents. */
 export const SOURCE_GENERATED_SCHEME = "roslyn-source-generated";
@@ -21,5 +27,8 @@ export interface UriLike {
 
 /** The URI as the server expects it. */
 export function toProtocolUri(uri: UriLike): string {
-  return uri.scheme === SOURCE_GENERATED_SCHEME ? uri.toString(true) : uri.toString();
+  if (uri.scheme === SOURCE_GENERATED_SCHEME) {
+    return uri.toString(true);
+  }
+  return uri.toString().replace(/^(file:\/\/\/[a-zA-Z])%3A\//i, "$1:/");
 }

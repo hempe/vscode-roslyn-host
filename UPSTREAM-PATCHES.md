@@ -73,6 +73,12 @@ Not for him: the commits marked `Skeleton:`, `Identity:`, `API`, and everything 
 `src/api.ts`, `src/extension.ts`, `src/debug/debuggers.ts`, `src/debug/netcoredbgDebugger.ts` and
 the stand-ins under `src/solutionExplorer/` (his real versions live in his repository).
 
+## Branch `windows-server` (Windows: documents the server matches)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 33aecc5 | Fix: file URIs to the server write a Windows drive letter's colon as `:` (`file:///c:/…`); `c%3A` made System.Uri read a folder, so every open document was a miscellaneous file (no semantic diagnostics, no completion from other files, no project contexts). The handshake's solution/project URIs and the Razor locations use the same conversion | `src/languageServer/protocolUri.ts`, `src/languageServer/roslynClient.ts`, `src/languageServer/razor/razorEndpoints.ts` |
+
 ## Problems in tools under us (not posted)
 
 Found while working here. Nothing is posted anywhere; each needs a fix and proof before it goes up.

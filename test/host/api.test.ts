@@ -4,7 +4,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
-import { createApi, type ApiDeps } from "../../src/host/apiImpl.js";
+import { createApi, samePath, type ApiDeps } from "../../src/host/apiImpl.js";
 import {
   awaitHostSolutionChoice,
   currentHost,
@@ -27,7 +27,11 @@ const lib = path.join(root, "Lib", "Lib.csproj");
 const plugin = path.join(root, "plugins", "Plugin.dll");
 const other = path.join(root, "plugins", "Other.dll");
 
-function fakeServer(initial: ServerStatus, options: { mode?: string; files?: string[] } = {}) {
+/**
+ * `report`: how the server spells the project paths it loaded. VS Code's Uri.fsPath writes a Windows
+ * drive letter in lower case, so a host's "C:\\ws\\App.csproj" comes back as "c:\\ws\\App.csproj".
+ */
+function fakeServer(initial: ServerStatus, options: { mode?: string; files?: string[]; platform?: NodeJS.Platform; report?: (file: string) => string } = {}) {
   const listeners = new Set<(s: ServerStatus) => void>();
   const calls: string[] = [];
   let status = initial;
@@ -63,7 +67,7 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       server.set(
         solution
           ? { phase: "running", solution, projects: undefined, awaitingSolution: undefined, serverExtensions }
-          : { phase: "running", solution: undefined, projects: [...(hostProjects() ?? [])], awaitingSolution: undefined, serverExtensions },
+          : { phase: "running", solution: undefined, projects: (hostProjects() ?? []).map(options.report ?? ((f) => f)), awaitingSolution: undefined, serverExtensions },
       );
     },
     deps: {
@@ -138,6 +142,7 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       },
       debugType: "csharpLanguageServer.netcoredbg",
       blazorWasmDebugType: "csharpLanguageServer.blazorwasm",
+      ...(options.platform ? { platform: options.platform } : {}),
     } satisfies ApiDeps,
   };
   return server;
@@ -304,6 +309,23 @@ describe("openProjects", () => {
     assert.deepEqual(api.status.projects, [lib]);
     assert.equal(api.status.solution, undefined);
     assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("on Windows, settles when the server spells the paths with another case (c: for C:)", async () => {
+    const upper = (f: string) => f.toUpperCase();
+    const server = fakeServer({ phase: "running", solution: sln }, { platform: "win32", report: upper });
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await api.openProjects([app]);
+    assert.deepEqual(api.status.projects, [upper(app)]);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("elsewhere, another case is another file", async () => {
+    const server = fakeServer({ phase: "running", solution: sln }, { platform: "linux", report: (f) => f.toUpperCase() });
+    stopListening = listenLikeActivate(server);
+    const api = createApi(server.deps);
+    await assert.rejects(api.openProjects([app]), /loaded the projects/);
   });
 
   it("does not restart for the same projects in another order", async () => {
@@ -592,5 +614,18 @@ describe("addServerExtensions", () => {
     await api.addServerExtensions([plugin]);
     api.status.serverExtensions?.push(other);
     assert.deepEqual(api.status.serverExtensions, [plugin]);
+  });
+});
+
+describe("samePath", () => {
+  it("on Windows ignores case and the kind of slash", () => {
+    assert.ok(samePath("c:\\Users\\RUNNER~1\\ws\\App\\App.csproj", "C:\\Users\\RUNNER~1\\ws\\App\\App.csproj", "win32"));
+    assert.ok(samePath("C:/ws/App/App.csproj", "c:\\ws\\app\\App.csproj", "win32"));
+    assert.ok(!samePath("C:\\ws\\App\\App.csproj", "D:\\ws\\App\\App.csproj", "win32"));
+  });
+
+  it("on Linux and macOS compares the paths as they are", () => {
+    assert.ok(samePath("/ws/App/App.csproj", "/ws/App/App.csproj", "linux"));
+    assert.ok(!samePath("/ws/App/App.csproj", "/ws/app/App.csproj", "darwin"));
   });
 });
