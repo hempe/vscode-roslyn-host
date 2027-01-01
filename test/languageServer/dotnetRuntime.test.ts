@@ -19,6 +19,7 @@ interface Layout {
   links?: Record<string, string>;
   listRuntimes?: string;
   registry?: string;
+  privateRoot?: string;
 }
 
 function probe(layout: Layout): RuntimeProbe {
@@ -56,6 +57,7 @@ function probe(layout: Layout): RuntimeProbe {
     realpath: async (file) => (layout.links ?? {})[file] ?? (files.has(norm(file)) ? file : undefined),
     listRuntimes: async () => layout.listRuntimes,
     registryInstallLocation: async () => layout.registry,
+    privateRoot: layout.privateRoot,
   };
 }
 
@@ -252,5 +254,26 @@ describe("findDotnetRuntime on Windows", () => {
   it("names winget when nothing is found", async () => {
     const message = missingRuntimeMessage(await findDotnetRuntime(probe({ platform: "win32" })), "win32");
     assert.match(message, /winget install Microsoft\.DotNet\.Runtime\.10/);
+  });
+});
+
+describe("the runtime this extension installed itself", () => {
+  const privateRoot = "/home/me/.config/Code/User/globalStorage/x/dotnet-runtime";
+
+  it("is found when nothing else has .NET 10, and the server gets DOTNET_ROOT for it", async () => {
+    const search = await findDotnetRuntime(probe({ platform: "linux", roots: { "/usr/share/dotnet": ["8.0.11"], [privateRoot]: ["10.0.1"] }, privateRoot }));
+    assert.equal(search.found?.root, privateRoot);
+    assert.equal(search.found?.source, "installed by this extension");
+    assert.equal(search.found?.apphostFinds, false);
+  });
+
+  it("comes after every runtime of the machine", async () => {
+    const search = await findDotnetRuntime(
+      probe({ platform: "linux", roots: { [privateRoot]: ["10.0.1"] }, listRuntimes: "Microsoft.NETCore.App 10.0.2 [/opt/dn/shared/Microsoft.NETCore.App]", privateRoot }),
+    );
+    // --list-runtimes names /opt/dn, which has no files in this fake: the private one is the only real one.
+    assert.equal(search.found?.root, privateRoot);
+    const machine = await findDotnetRuntime(probe({ platform: "linux", roots: { "/usr/share/dotnet": ["10.0.3"], [privateRoot]: ["10.0.1"] }, privateRoot }));
+    assert.equal(machine.found?.root, "/usr/share/dotnet");
   });
 });

@@ -2,8 +2,10 @@
 // Microsoft C# extension is present), resolves the server (local override or download), starts the
 // LSP client, performs the Roslyn handshake, and drives the shared state. Owns restart/dispose.
 
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { FileChangeType, LanguageClient } from "vscode-languageclient/node";
@@ -27,7 +29,10 @@ import {
   ResolvedServer,
 } from "./roslynDownloader.js";
 import type { Lease } from "../shared/cacheLease.js";
-import { findDotnetRuntime, FoundRuntime, missingRuntimeMessage, nodeRuntimeProbe, runtimeLaunchEnv } from "./dotnetRuntime.js";
+import { findDotnetRuntime, FoundRuntime, MIN_RUNTIME_MAJOR, missingRuntimeMessage, nodeRuntimeProbe, runtimeLaunchEnv } from "./dotnetRuntime.js";
+import { installPrivateRuntime, privateRuntimeDir } from "./runtimeInstall.js";
+import { downloadFile, makeReporter } from "../shared/httpDownload.js";
+import { detachedSpawnOptions, killTree } from "../shared/killProcess.js";
 import {
   DOTNET_DOWNLOAD_URL,
   RuntimeMissingError,
@@ -277,7 +282,7 @@ export class LanguageServerController {
 
   /** The .NET runtime to run the server on; throws `RuntimeMissingError` with what to install. */
   private async findRuntime(): Promise<FoundRuntime> {
-    const search = await findDotnetRuntime(nodeRuntimeProbe());
+    const search = await findDotnetRuntime(nodeRuntimeProbe(privateRuntimeDir(this.context.globalStorageUri.fsPath)));
     if (!search.found) {
       this.output.appendLine(`[C# Language Server] No .NET runtime found; looked in: ${search.places.join(", ")}.`);
       throw new RuntimeMissingError(missingRuntimeMessage(search, process.platform));
@@ -297,6 +302,60 @@ export class LanguageServerController {
       this.showLogs();
     } else if (pick === "Download .NET") {
       await vscode.env.openExternal(vscode.Uri.parse(DOTNET_DOWNLOAD_URL));
+    } else if (pick === "Install .NET Runtime") {
+      if (await this.installRuntime()) {
+        await this.restart();
+      }
+    }
+  }
+
+  /**
+   * Installs a .NET runtime for the server into the extension's storage (runtimeInstall.ts), with a
+   * progress notification that can be cancelled. True when it is there; a failure is shown.
+   */
+  private async installRuntime(): Promise<boolean> {
+    const log = (line: string) => this.output.appendLine(`[C# Language Server] ${line}`);
+    try {
+      const dir = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Installing the .NET ${MIN_RUNTIME_MAJOR} runtime for the C# language server`, cancellable: true },
+        async (progress, token) => {
+          const abort = new AbortController();
+          token.onCancellationRequested(() => abort.abort());
+          const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "csls-dotnet-install-"));
+          try {
+            return await installPrivateRuntime({
+              platform: process.platform,
+              arch: process.arch,
+              storageDir: this.context.globalStorageUri.fsPath,
+              tempDir,
+              download: (url, dest, expected) =>
+                downloadFile(url, dest, makeReporter(progress), "the dotnet-install script", { signal: abort.signal, expected }),
+              run: (command, args) => {
+                progress.report({ message: "Downloading and unpacking the runtime…" });
+                log(`${command} ${args.join(" ")}`);
+                return runProcess(command, args, abort.signal, log);
+              },
+              hasRuntime: async (root) => {
+                const versions = await fs.readdir(path.join(root, "shared", "Microsoft.NETCore.App")).catch(() => []);
+                return versions.some((v) => Number(v.split(".")[0]) >= MIN_RUNTIME_MAJOR);
+              },
+            });
+          } finally {
+            await fs.rm(tempDir, { recursive: true, force: true });
+          }
+        },
+      );
+      log(`Installed a .NET runtime for the server in ${dir}.`);
+      return true;
+    } catch (err) {
+      log(`The .NET runtime was not installed: ${errMessage(err)}`);
+      const pick = await vscode.window.showErrorMessage(`The .NET runtime could not be installed: ${errMessage(err)}`, "Show Logs", "Download .NET");
+      if (pick === "Show Logs") {
+        this.showLogs();
+      } else if (pick === "Download .NET") {
+        await vscode.env.openExternal(vscode.Uri.parse(DOTNET_DOWNLOAD_URL));
+      }
+      return false;
     }
   }
 
@@ -596,4 +655,33 @@ function dllFallback(server: ResolvedServer): ResolvedServer | undefined {
   }
   const dll = path.join(server.dir, "Microsoft.CodeAnalysis.LanguageServer.dll");
   return existsSync(dll) ? { ...server, entryPath: dll, kind: "dll" } : undefined;
+}
+
+/** Runs a command, logging its output; ends with its exit code (a cancel kills it and its children). */
+function runProcess(command: string, args: readonly string[], signal: AbortSignal, log: (line: string) => void): Promise<{ code: number; output: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, [...args], { windowsHide: true, ...detachedSpawnOptions });
+    let output = "";
+    const onData = (chunk: Buffer) => {
+      const text = chunk.toString();
+      output += text;
+      text.split(/\r?\n/).filter(Boolean).forEach(log);
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    const onAbort = () => killTree(child);
+    signal.addEventListener("abort", onAbort, { once: true });
+    child.on("error", (err) => {
+      signal.removeEventListener("abort", onAbort);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) {
+        reject(new Error("The installation was cancelled."));
+      } else {
+        resolve({ code: code ?? 1, output });
+      }
+    });
+  });
 }

@@ -12,6 +12,8 @@
 //   It checks the size against the feed's v2 `PackageSize`, and with --both-feeds that the
 //   fallback feed serves the identical file. (The .nupkg also carries Microsoft's NuGet signature;
 //   we don't verify that.)
+// - dotnet-install.sh / .ps1 (the private .NET runtime): raw files of dotnet/install-scripts at the
+//   commit INSTALL_SCRIPTS_COMMIT (runtimeInstall.ts), which never change; bump the commit to update.
 // - netcoredbg: GitHub publishes a SHA-256 `digest` for each release asset; the script downloads
 //   the asset, requires that digest to match, and pins the SHA-512 of the same bytes.
 //
@@ -31,6 +33,7 @@ import {
   parsePackageBaseAddress,
 } from "../src/languageServer/roslynPackage.js";
 import { DEBUGGER_RIDS, OLDER_GLIBC_DEBUGGER_RIDS, SERVER_RIDS } from "../src/shared/downloadPins.js";
+import { INSTALL_SCRIPT_NAMES, INSTALL_SCRIPTS_COMMIT, installScriptUrl } from "../src/languageServer/runtimeInstall.js";
 
 interface Hashed {
   sha512: string;
@@ -128,6 +131,16 @@ async function netcoredbgPins(version: string, rids: readonly (typeof DEBUGGER_R
   return pins;
 }
 
+async function installScriptPins(): Promise<Record<string, Hashed>> {
+  const pins: Record<string, Hashed> = {};
+  for (const name of INSTALL_SCRIPT_NAMES) {
+    process.stderr.write(`${name} at ${INSTALL_SCRIPTS_COMMIT.slice(0, 12)}… `);
+    pins[name] = await hashUrl(installScriptUrl(name));
+    process.stderr.write(`${pins[name].size} bytes\n`);
+  }
+  return pins;
+}
+
 function render(table: Record<string, Record<string, Hashed>>): string {
   const lines: string[] = [];
   for (const [version, rids] of Object.entries(table)) {
@@ -158,7 +171,8 @@ async function main(): Promise<void> {
   const generated =
     `${begin} by scripts/update-download-pins.ts on ${new Date().toISOString().slice(0, 10)}; do not edit by hand.\n` +
     `export const SERVER_PINS: PinTable = {\n${render(roslyn)}\n};\n\n` +
-    `export const DEBUGGER_PINS: PinTable = {\n${render(debuggers)}\n};\n${end}`;
+    `export const DEBUGGER_PINS: PinTable = {\n${render(debuggers)}\n};\n\n` +
+    `export const INSTALL_SCRIPT_PINS: PinTable = {\n${render({ [INSTALL_SCRIPTS_COMMIT]: await installScriptPins() })}\n};\n${end}`;
   const from = source.indexOf(begin);
   const to = source.indexOf(end) + end.length;
   if (from < 0 || to < end.length) {

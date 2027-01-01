@@ -21,7 +21,7 @@ export interface StartFailureNotice {
   /** The notification, or undefined for none (a cancel the user asked for). */
   message?: string;
   /** Buttons, in order. */
-  actions: ("Retry" | "Show Logs" | "Download .NET")[];
+  actions: ("Retry" | "Show Logs" | "Download .NET" | "Install .NET Runtime")[];
 }
 
 export function startFailureNotice(err: unknown, step: StartStep): StartFailureNotice {
@@ -30,7 +30,8 @@ export function startFailureNotice(err: unknown, step: StartStep): StartFailureN
     return { detail: "The download was cancelled. Restart the server to download it again.", actions: [] };
   }
   if (err instanceof RuntimeMissingError || step === "runtime") {
-    return { detail: text, message: text, actions: ["Download .NET", "Retry"] };
+    // Install .NET Runtime: a private one for the server only (runtimeInstall.ts), after the user asks.
+    return { detail: text, message: text, actions: ["Install .NET Runtime", "Download .NET", "Retry"] };
   }
   if (step === "download") {
     return {

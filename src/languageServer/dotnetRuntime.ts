@@ -43,6 +43,8 @@ export interface RuntimeProbe {
   listRuntimes(): Promise<string | undefined>;
   /** Windows: the InstallLocation the .NET installer registered for this architecture. */
   registryInstallLocation(): Promise<string | undefined>;
+  /** Where this extension installs a runtime of its own (runtimeInstall.ts); looked at after the machine's. */
+  privateRoot?: string;
 }
 
 export interface FoundRuntime {
@@ -229,6 +231,12 @@ export async function findDotnetRuntime(probe: RuntimeProbe, minMajor = MIN_RUNT
       return search;
     }
   }
+  if (probe.privateRoot) {
+    const found = await examine({ root: p.resolve(probe.privateRoot), source: "installed by this extension", apphost: false });
+    if (found) {
+      search.found = found;
+    }
+  }
   return search;
 }
 
@@ -258,14 +266,16 @@ export function missingRuntimeMessage(search: RuntimeSearch, platform: NodeJS.Pl
   return (
     `The C# language server needs the .NET ${minMajor} runtime or newer, and none was found.${foundText} ` +
     `${how} (the .NET ${minMajor} SDK includes it), then restart the server. ` +
-    "If it is installed somewhere else, set DOTNET_ROOT to that folder."
+    "If it is installed somewhere else, set DOTNET_ROOT to that folder. " +
+    "Or let Install .NET Runtime put one into this extension's storage, for the server only."
   );
 }
 
 /** The probe for this machine. */
-export function nodeRuntimeProbe(): RuntimeProbe {
+export function nodeRuntimeProbe(privateRoot?: string): RuntimeProbe {
   const platform = process.platform;
   return {
+    privateRoot,
     platform,
     arch: process.arch,
     env: process.env,

@@ -86,11 +86,29 @@ export const DEBUGGER_PINS: PinTable = {
     },
   },
 };
+
+export const INSTALL_SCRIPT_PINS: PinTable = {
+  "ee83f9c42135205be4e0503bd472b6f99c9b7d51": {
+    "dotnet-install.sh": {
+      sha512: "74c0e9674d98c8676d56929b8afd322cd6b76d0a323099f94f878b5241fbaf5b2ec817278024516e8811274766074963c80f08c26fe974023b308f2c2e94be37",
+      size: 63563,
+    },
+    "dotnet-install.ps1": {
+      sha512: "169b76898dbf3e07dac47eef5d0987c7e047428dc6c1d9d7bd3a4b6c777a397ecf5e66faa4c8f0dd44934f03e936fc5ca775c3c9c143da6a0b710dd8a11ff2ef",
+      size: 60817,
+    },
+  },
+};
 // END GENERATED
 
 /** The pinned checksum of the language server package, or `undefined` for a version we don't pin. */
 export function serverPin(version: string, rid: Rid): ExpectedFile | undefined {
   return SERVER_PINS[version]?.[rid];
+}
+
+/** The pinned checksum of dotnet-install.sh / .ps1 at a commit of dotnet/install-scripts. */
+export function installScriptPin(commit: string, name: string): ExpectedFile | undefined {
+  return INSTALL_SCRIPT_PINS[commit]?.[name];
 }
 
 /** The pinned checksum of a netcoredbg release asset, or `undefined` for a version we don't pin. */

@@ -23,10 +23,10 @@ describe("startFailureNotice", () => {
     assert.match(notice.detail, /cancelled.*Restart/);
   });
 
-  it("no runtime: the message says what to install, with a download button", () => {
+  it("no runtime: the message says what to install, and offers to install one for the server (first) or download .NET", () => {
     const notice = startFailureNotice(new RuntimeMissingError("needs the .NET 10 runtime"), "runtime");
     assert.equal(notice.message, "needs the .NET 10 runtime");
-    assert.deepEqual(notice.actions, ["Download .NET", "Retry"]);
+    assert.deepEqual(notice.actions, ["Install .NET Runtime", "Download .NET", "Retry"]);
   });
 
   it("a failure after the download is a failed start", () => {
