@@ -399,6 +399,7 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     const debugSettings = vscode.workspace.getConfiguration("csharpLanguageServer.debug");
     await debugSettings.update("debugger", "sharpdbg", vscode.ConfigurationTarget.Global);
     await debugSettings.update("justMyCode", false, vscode.ConfigurationTarget.Global);
+    await debugSettings.update("logging", true, vscode.ConfigurationTarget.Global);
     const type = consumer.debugType();
     const text = (await vscode.workspace.openTextDocument(paths.program)).getText().split("\n");
     const line = text.findIndex((l) => l.includes("// STEP INTO"));
@@ -433,6 +434,12 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       await stopNumber(1, "the stop at the breakpoint");
       const session = vscode.debug.activeDebugSession;
       assert(session, "no active debug session");
+      // Step Into acts on the focused thread: VS Code focuses it once it has handled the stop
+      const focusDeadline = Date.now() + 30_000;
+      while (!vscode.debug.activeStackItem && Date.now() < focusDeadline) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert(vscode.debug.activeStackItem, "VS Code focused no thread after the stop");
       const stepped = Date.now();
       await vscode.commands.executeCommand("workbench.action.debug.stepInto");
       await stopNumber(2, "the stop after Step Into");
@@ -468,6 +475,7 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       tracker.dispose();
       vscode.debug.removeBreakpoints([breakpoint]);
       await debugSettings.update("justMyCode", undefined, vscode.ConfigurationTarget.Global);
+      await debugSettings.update("logging", undefined, vscode.ConfigurationTarget.Global);
     }
   }
 
