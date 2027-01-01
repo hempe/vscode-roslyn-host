@@ -173,7 +173,7 @@ describe("BlazorWasmRun, standalone app", () => {
         }
       },
     });
-    await assert.rejects(new BlazorWasmRun(config(), f.deps).start());
+    await assert.rejects(new BlazorWasmRun(config(), f.deps).start(), /ended while it started: the app ended \(exit code 1\)/);
     assert.equal(f.children.length, 0);
     assert.equal(f.proxy.stopped, true);
   });

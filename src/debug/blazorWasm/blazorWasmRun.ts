@@ -151,7 +151,13 @@ export class BlazorWasmRun {
     this.checkStopped();
 
     const { host, port } = hostAndPort(url);
-    await deps.waitForPort(host, port, APP_START_TIMEOUT_MS, () => this.stopping);
+    try {
+      await deps.waitForPort(host, port, APP_START_TIMEOUT_MS, () => this.stopping);
+    } catch (err) {
+      // Cancelled because the run ended meanwhile: say why it ended.
+      this.checkStopped();
+      throw err;
+    }
     this.checkStopped();
 
     const browser = await deps.startChild(

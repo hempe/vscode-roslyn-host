@@ -221,7 +221,8 @@ function makeBlazorApps(workspace) {
 }
 
 // Line numbers the suite sets breakpoints on and expects: Greeter.cs 7 and 8, Counter.razor's Tick 19.
-const BLAZOR_GREETER = (ns) => `namespace ${ns};
+function BLAZOR_GREETER(ns) {
+  return `namespace ${ns};
 
 public static class Greeter
 {
@@ -232,9 +233,11 @@ public static class Greeter
     }
 }
 `;
+}
 
 // Not prerendered: the timer must run in the browser only, not in the server too.
-const BLAZOR_COUNTER = (kind) => `@page "/counter"
+function BLAZOR_COUNTER(kind) {
+  return `@page "/counter"
 ${kind === "webapp" ? "@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))" : "@* standalone *@"}
 
 <PageTitle>Counter</PageTitle>
@@ -257,6 +260,7 @@ ${kind === "webapp" ? "@rendermode @(new InteractiveWebAssemblyRenderMode(preren
     }
 }
 `;
+}
 
 /** Fetches the conflicting extension and the .NET runtime extension it depends on; the folder holding both. */
 async function fetchConflicting(id) {
