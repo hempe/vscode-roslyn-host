@@ -18,6 +18,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ConsumerExports } from "../../api-consumer/src/extension.js";
 import { samePath } from "../../../src/host/apiImpl.js";
+import { hasPaths, samePaths } from "../paths.js";
 
 const CONSUMER = "placeholder-test.csharp-language-server-api-consumer";
 const SERVER = "placeholder.csharp-language-server";
@@ -545,7 +546,7 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
       2 * MIN,
       "the projects it finds",
     );
-    assert([paths.app, paths.web].every((p) => status.projects?.includes(p)), JSON.stringify(status));
+    assert(hasPaths(status.projects, [paths.app, paths.web], process.platform), JSON.stringify(status));
     assert(consumer.hostCalls.slice(calls).some((c) => c.startsWith("findFiles ")), `host calls: ${consumer.hostCalls.slice(calls).join("; ")}`);
     await withTimeout(consumer.openSolution(paths.sln), 5 * MIN, "openSolution");
     assert(consumer.status().solution === paths.sln, JSON.stringify(consumer.status()));
@@ -558,7 +559,7 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     assert(consumer.status().solution === filter, JSON.stringify(consumer.status()));
     await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the filter's projects to load");
     const loaded = () => consumer.sendServerRequest("workspace/_roslyn_restorableProjects", undefined) as Promise<string[]>;
-    assert(JSON.stringify(await loaded()) === JSON.stringify([paths.app]), `loaded: ${JSON.stringify(await loaded())}`);
+    assert(samePaths(await loaded(), [paths.app], process.platform), `loaded: ${JSON.stringify(await loaded())}`);
     // A request about a file outside the loaded projects waits for the server's on-demand load, when
     // that is on: its answer says whether the project was loaded.
     const shared = await vscode.workspace.openTextDocument(paths.shared);
