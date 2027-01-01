@@ -96,8 +96,19 @@ Dispose the registration when you deactivate.
   });
   ```
 
-- `api.acquireDebugger()` downloads netcoredbg ahead of the first session (for example while your
-  build runs); `api.debuggerStatus` says where it is.
+- `api.acquireDebugger()` downloads the debugger ahead of the first session (for example while your
+  build runs); `api.debuggerStatus` says where it is, and `name` which one.
+- Which debugger runs is the user's setting `csharpLanguageServer.debug.debugger`: SharpDbg where a
+  .NET 11 runtime is installed (`auto`), else netcoredbg (README, "The debugger"). Your
+  configurations stay the same for both. What you did around netcoredbg may now be done twice or not
+  be needed:
+  - logpoints and hit counts: SharpDbg has them, and for netcoredbg this extension adds them; drop
+    your own emulation;
+  - `console: integratedTerminal` works with SharpDbg (netcoredbg ignores it); your own
+    external-terminal attach (`ownsExternalProcess`) keeps working with both;
+  - `[DebuggerDisplay]`, `[DebuggerTypeProxy]`, `Nullable<T>` members, LINQ in Watch and Set Next
+    Statement come with SharpDbg; a workaround of yours for netcoredbg's lack of them should check
+    `api.debuggerStatus.name`.
 
 ## 6. Talking to the server
 
@@ -115,7 +126,7 @@ This extension has all of it now:
 - the `aspnetcorerazor` language, its grammar and language configuration;
 - `editor.defaultFormatter` in `configurationDefaults`, and any stand-in formatter;
 - the client commands (`roslyn.client.*`, `dotnet.test.run`): registering them a second time throws;
-- your download pins for Roslyn and netcoredbg, and their notices;
+- your download pins for Roslyn and netcoredbg (SharpDbg's are here too), and their notices;
 - runtime dependencies only the server used (`vscode-languageclient`, an unzip library).
 
 Keep your C# grammar and snippets if you have them.

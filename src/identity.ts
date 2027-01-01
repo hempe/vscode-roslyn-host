@@ -39,7 +39,7 @@ export const COMMANDS = {
   rerunSourceGenerators: "csharpLanguageServer.rerunSourceGenerators",
   /** Picks the project (and target framework) a file is read in (languageServer/projectContext.ts). */
   changeProjectContext: "csharpLanguageServer.changeProjectContext",
-  /** Deletes the downloaded netcoredbg (registered in extension.ts). */
+  /** Deletes the downloaded debuggers, netcoredbg and SharpDbg (registered in extension.ts). */
   debugClearCache: "csharpLanguageServer.debug.clearCache",
 } as const;
 
@@ -61,7 +61,7 @@ export const LANGUAGE_CLIENT_ID = "csharpLanguageServer.server";
  */
 export const DEBUGGER_OUTPUT_CHANNEL = `${PRODUCT_NAME}: Debugger`;
 
-/** The debug type the debugger (netcoredbg today, see debug/debuggers.ts) is registered for. */
+/** The debug type the debugger (SharpDbg or netcoredbg, see debug/debuggerSwitch.ts) is registered for. */
 export const DEBUGGER_TYPE = "csharpLanguageServer.dotnet";
 
 /**

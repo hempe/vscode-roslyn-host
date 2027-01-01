@@ -9,7 +9,7 @@
 export type DebuggerName = "sharpdbg" | "netcoredbg";
 export type DebuggerSetting = "auto" | DebuggerName;
 
-/** What `auto` means. See NOTES.md, "Default debugger", for the runs that decided it. */
+/** What `auto` means where it can run: the DAP suite (test/dap) decided it, README "The debugger" says why. */
 export const AUTO_DEBUGGER: DebuggerName = "sharpdbg";
 
 export function readDebuggerSetting(value: unknown): DebuggerSetting {
