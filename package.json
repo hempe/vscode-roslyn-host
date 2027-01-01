@@ -2,7 +2,7 @@
   "name": "csharp-language-server",
   "displayName": "<display name>",
   "description": "DRAFT, not published. The Roslyn language server and the netcoredbg debugger from jomblebee's C# Solution Explorer as a small extension other extensions can depend on.",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "placeholder",
   "license": "MIT",
   "repository": {
