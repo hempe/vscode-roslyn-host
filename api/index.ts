@@ -41,6 +41,14 @@ export interface ServerStatus {
   projects?: string[];
   /** What it is doing ("Loading solution…", "Restoring…"); gone when the projects are loaded. */
   activity?: string;
+  /**
+   * Set while the server runs `dotnet restore` by itself (a project that was never restored, or the
+   * solution when several projects need it; the host's `restore` hook is not asked for those): the
+   * project or solution files it restores, absolute paths (the name the server gave for one it did not
+   * load, such as its own project for loose files). Empty until the server names the first. Absent
+   * when it restores nothing. `activity` has the server's text meanwhile.
+   */
+  restoring?: string[];
   /** In the `msExtConflict` phase: the extension that runs its own C# language server. */
   conflictWith?: { id: string; name: string };
   /** Why the server is off or failed. */

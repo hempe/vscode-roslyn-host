@@ -186,6 +186,19 @@ describe("api basics", () => {
     assert.deepEqual(api.status.projects, [app]);
   });
 
+  it("says what the server restores by itself, in a copy too", () => {
+    const server = fakeServer({ phase: "running", solution: sln, restoring: [app], activity: "Restoring App.csproj" });
+    const api = createApi(server.deps);
+    const seen: (string[] | undefined)[] = [];
+    const sub = api.onDidChangeStatus((s) => seen.push(s.restoring));
+    const copy = api.status;
+    copy.restoring?.push(lib);
+    assert.deepEqual(api.status.restoring, [app]);
+    server.set({ restoring: undefined, activity: undefined });
+    sub.dispose();
+    assert.deepEqual(seen, [undefined]);
+  });
+
   it("reports status changes", () => {
     const server = fakeServer({ phase: "starting" });
     const api = createApi(server.deps);

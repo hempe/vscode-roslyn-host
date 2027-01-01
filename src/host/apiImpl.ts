@@ -293,6 +293,7 @@ function copy(status: ServerStatus): ServerStatus {
   return {
     ...status,
     projects: status.projects ? [...status.projects] : undefined,
+    restoring: status.restoring ? [...status.restoring] : undefined,
     razor: status.razor ? { ...status.razor } : undefined,
     conflictWith: status.conflictWith ? { ...status.conflictWith } : undefined,
     serverExtensions: status.serverExtensions ? [...status.serverExtensions] : undefined,
