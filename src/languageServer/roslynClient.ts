@@ -202,6 +202,7 @@ function presentDiagnostics(report: vsdiag.DocumentDiagnosticReport | null | und
 export function registerServerCommands(
   getClient: () => LanguageClient | undefined,
   output: vscode.OutputChannel,
+  testsOutput: () => vscode.OutputChannel,
 ): vscode.Disposable {
   return vscode.Disposable.from(
     vscode.commands.registerCommand(
@@ -236,7 +237,7 @@ export function registerServerCommands(
     vscode.commands.registerCommand("roslyn.client.fixAllCodeAction", (data: unknown) =>
       runFixAllCodeAction(getClient(), data as FixAllData, output),
     ),
-    registerRunTestsCommand(getClient),
+    registerRunTestsCommand(getClient, testsOutput),
   );
 }
 

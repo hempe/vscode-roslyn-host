@@ -48,6 +48,8 @@ import { ServerStateStore } from "./serverState.js";
 import { Conflict, conflictDetail, dependsOn, findConflict } from "./conflicts.js";
 import { EXTENSION_ID } from "./formatterContribution.js";
 import { whileRunning } from "./whileRunning.js";
+import { createdOnce } from "./createdOnce.js";
+import { TESTS_OUTPUT_CHANNEL } from "./runTests.js";
 import { CONTEXT_KEYS, LANGUAGE_SERVER_SECTION, PRODUCT_NAME } from "../identity.js";
 
 /**
@@ -105,7 +107,10 @@ export class LanguageServerController {
     // Global commands the server's CodeLens/completions/code-actions invoke. Registered only while the
     // server runs: the C# extensions register the same ids, and the second registration throws. They
     // resolve the current client lazily since it is recreated on every restart.
-    this.context.subscriptions.push(whileRunning(state, () => registerServerCommands(() => this.client, this.output)));
+    // The test runs' output channel outlives them: created on the first run, not per server start.
+    const testsOutput = createdOnce(() => vscode.window.createOutputChannel(TESTS_OUTPUT_CHANNEL));
+    this.context.subscriptions.push(testsOutput);
+    this.context.subscriptions.push(whileRunning(state, () => registerServerCommands(() => this.client, this.output, testsOutput.get)));
     this.context.subscriptions.push(this.watchNewComponents());
     this.restoreCheck = new RestoreCheck({ state, output, restartServer: () => this.restart() });
   }

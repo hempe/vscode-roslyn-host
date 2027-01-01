@@ -59,17 +59,20 @@ let running = false;
  */
 let runningDocument: vscode.Uri | undefined;
 
+/** The name of the output channel test runs write to. */
+export const TESTS_OUTPUT_CHANNEL = "C# Tests (Language Server)";
+
 /**
- * Registers `dotnet.test.run` for the extension's lifetime. Like the other server-facing commands it
- * resolves the client lazily, so it survives server restarts and reports plainly when nothing runs.
+ * Registers `dotnet.test.run`. Like the other server-facing commands it resolves the client lazily, so
+ * it survives server restarts and reports plainly when nothing runs. `output` is the channel test runs
+ * write to: the caller's, kept across registrations, so a restart makes no second one.
  */
-export function registerRunTestsCommand(getClient: () => LanguageClient | undefined): vscode.Disposable {
-  const output = vscode.window.createOutputChannel("C# Tests (Language Server)");
-  return vscode.Disposable.from(
-    output,
-    vscode.commands.registerCommand("dotnet.test.run", (params: RunTestsParams) =>
-      runTests(getClient(), params, output),
-    ),
+export function registerRunTestsCommand(
+  getClient: () => LanguageClient | undefined,
+  output: () => vscode.OutputChannel,
+): vscode.Disposable {
+  return vscode.commands.registerCommand("dotnet.test.run", (params: RunTestsParams) =>
+    runTests(getClient(), params, output()),
   );
 }
 
