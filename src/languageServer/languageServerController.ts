@@ -22,10 +22,19 @@ import { RestoreCheck } from "./restoreCheck.js";
 import {
   clearServerCache,
   ensureServerDownloaded,
-  FeedUnreachableError,
+  leaseServerVersion,
   pruneServerCache,
   ResolvedServer,
 } from "./roslynDownloader.js";
+import type { Lease } from "../shared/cacheLease.js";
+import { findDotnetRuntime, FoundRuntime, missingRuntimeMessage, nodeRuntimeProbe, runtimeLaunchEnv } from "./dotnetRuntime.js";
+import {
+  DOTNET_DOWNLOAD_URL,
+  RuntimeMissingError,
+  StartFailureNotice,
+  StartStep,
+  startFailureNotice,
+} from "./startFailure.js";
 import { decideRazor, ROSLYN_LS_VERSION } from "./roslynPackage.js";
 import { localServerKind, RazorLaunch } from "./roslynServer.js";
 import { HtmlDocumentManager } from "./razor/htmlDocumentManager.js";
@@ -65,6 +74,8 @@ export class LanguageServerController {
   private crashTimer: ReturnType<typeof setTimeout> | undefined;
   /** Finds projects restored on another machine once the server has loaded them; see restoreCheck.ts. */
   private readonly restoreCheck: RestoreCheck;
+  /** Keeps the cached server version this window runs from out of other windows' pruning. */
+  private lease: Lease | undefined;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -178,9 +189,11 @@ export class LanguageServerController {
     const logLevel = config.get<string>("logLevel", "Information");
     const serverPathOverride = config.get<string>("serverPath")?.trim();
 
+    let step: StartStep = "start";
     try {
       let server: ResolvedServer;
       if (serverPathOverride) {
+        await this.releaseLease();
         server = {
           rid,
           version,
@@ -189,8 +202,16 @@ export class LanguageServerController {
           kind: localServerKind(serverPathOverride),
         };
       } else {
+        step = "runtime";
+        const runtime = await this.findRuntime();
+        step = "download";
+        await this.holdLease(version);
         this.state.set({ phase: "downloading", rid, version, activity: "Downloading server…" });
-        server = await ensureServerDownloaded(this.context.globalStorageUri, rid, version);
+        server = await ensureServerDownloaded(this.context.globalStorageUri, rid, version, (line) =>
+          this.output.appendLine(`[C# Language Server] ${line}`),
+        );
+        server = { ...server, dotnetPath: runtime.dotnetPath, runtimeEnv: runtimeLaunchEnv(runtime, process.arch) };
+        step = "start";
         // Reclaim disk from superseded versions; fire-and-forget so it never delays the start.
         void this.pruneOldVersions(version);
       }
@@ -210,11 +231,55 @@ export class LanguageServerController {
       await this.setRunningContext(true);
       await performHandshake(client, this.state);
     } catch (err) {
-      const detail = err instanceof FeedUnreachableError ? err.message : errMessage(err);
-      this.state.set({ phase: "failed", rid, version, detail });
+      const notice = startFailureNotice(err, step);
+      this.output.appendLine(`[C# Language Server] ${notice.detail}`);
+      this.state.set({ phase: "failed", rid, version, detail: notice.detail });
       await this.setRunningContext(false);
-      void vscode.window.showErrorMessage(`C# language server failed to start: ${detail}`);
+      if (notice.message) {
+        void this.showStartFailure(notice.message, notice.actions);
+      }
     }
+  }
+
+  /** The .NET runtime to run the server on; throws `RuntimeMissingError` with what to install. */
+  private async findRuntime(): Promise<FoundRuntime> {
+    const search = await findDotnetRuntime(nodeRuntimeProbe());
+    if (!search.found) {
+      this.output.appendLine(`[C# Language Server] No .NET runtime found; looked in: ${search.places.join(", ")}.`);
+      throw new RuntimeMissingError(missingRuntimeMessage(search, process.platform));
+    }
+    const { root, version, source, apphostFinds } = search.found;
+    this.output.appendLine(
+      `[C# Language Server] .NET runtime ${version} in ${root} (${source})${apphostFinds ? "" : "; the server gets DOTNET_ROOT set to it"}.`,
+    );
+    return search.found;
+  }
+
+  private async showStartFailure(message: string, actions: StartFailureNotice["actions"]): Promise<void> {
+    const pick = await vscode.window.showErrorMessage(message, ...actions);
+    if (pick === "Retry") {
+      await this.restart();
+    } else if (pick === "Show Logs") {
+      this.showLogs();
+    } else if (pick === "Download .NET") {
+      await vscode.env.openExternal(vscode.Uri.parse(DOTNET_DOWNLOAD_URL));
+    }
+  }
+
+  /** Takes a lease on `version` (before the cache is checked) and lets go of the previous one. */
+  private async holdLease(version: string): Promise<void> {
+    if (this.lease?.version === version) {
+      return;
+    }
+    const previous = this.lease;
+    this.lease = await leaseServerVersion(this.context.globalStorageUri, version);
+    await previous?.release();
+  }
+
+  private async releaseLease(): Promise<void> {
+    const lease = this.lease;
+    this.lease = undefined;
+    await lease?.release();
   }
 
   /**
@@ -478,6 +543,7 @@ export class LanguageServerController {
   async dispose(): Promise<void> {
     this.cancelCrashRestart();
     await this.stopClient();
+    await this.releaseLease();
     await this.setRunningContext(false);
     this.output.dispose();
   }
