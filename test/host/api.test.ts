@@ -8,11 +8,14 @@ import { createApi, type ApiDeps } from "../../src/host/apiImpl.js";
 import { currentHost, hostProjects, hostSolution, onDidChangeHostWorkspace, setHostProjects } from "../../src/host/hostWorkspace.js";
 import type { ServerStatus } from "../../src/languageServer/serverState.js";
 import type { DebuggerStatus } from "../../src/debug/debugState.js";
+import { ServerExtensionRegistry } from "../../src/host/serverExtensions.js";
 
 const root = path.resolve("/repo");
 const sln = path.join(root, "App.sln");
 const app = path.join(root, "App", "App.csproj");
 const lib = path.join(root, "Lib", "Lib.csproj");
+const plugin = path.join(root, "plugins", "Plugin.dll");
+const other = path.join(root, "plugins", "Other.dll");
 
 function fakeServer(initial: ServerStatus, options: { mode?: string; files?: string[] } = {}) {
   const listeners = new Set<(s: ServerStatus) => void>();
@@ -23,7 +26,9 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
   let configuration = "Debug";
   let debuggerStatus: DebuggerStatus = { phase: "idle" };
   const debuggerListeners = new Set<(s: DebuggerStatus) => void>();
+  const registry = new ServerExtensionRegistry();
   const server = {
+    registry,
     calls,
     requests,
     notifications,
@@ -44,7 +49,8 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
       server.set({ phase: "starting" });
       await tick();
       const solution = hostSolution();
-      server.set(solution ? { phase: "running", solution, projects: undefined } : { phase: "running", solution: undefined, projects: [...(hostProjects() ?? [])] });
+      const serverExtensions = registry.paths().length > 0 ? registry.paths() : undefined;
+      server.set(solution ? { phase: "running", solution, projects: undefined, serverExtensions } : { phase: "running", solution: undefined, projects: [...(hostProjects() ?? [])], serverExtensions });
     },
     deps: {
       state: {
@@ -66,6 +72,12 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
         if (status.phase === "running") {
           server.set({ phase: "restarting" });
           void server.load();
+        }
+      },
+      serverExtensions: registry,
+      followServerExtensions: async () => {
+        if (status.phase === "running" && registry.paths().some((file) => !(status.serverExtensions ?? []).includes(file))) {
+          await server.deps.restart();
         }
       },
       setBuildConfiguration: (name: string) => {
@@ -105,7 +117,7 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
         calls.push("acquireDebugger");
       },
       loadMode: () => options.mode ?? "auto",
-      fileExists: (file: string) => (options.files ?? [sln, app, lib]).includes(file),
+      fileExists: (file: string) => (options.files ?? [sln, app, lib, plugin, other]).includes(file),
       debugType: "csharpLanguageServer.netcoredbg",
     } satisfies ApiDeps,
   };
@@ -379,5 +391,70 @@ describe("the debugger", () => {
     assert.equal(api.debuggerStatus.version, "3.2.0-1092");
     await api.acquireDebugger();
     assert.deepEqual(server.calls, ["acquireDebugger"]);
+  });
+});
+
+describe("addServerExtensions", () => {
+  it("rejects an empty list, a relative path, a file that is not a .dll and a missing one, and adds nothing", async () => {
+    const server = fakeServer({ phase: "running" });
+    const api = createApi(server.deps);
+    await assert.rejects(api.addServerExtensions([]), /at least one/);
+    await assert.rejects(api.addServerExtensions(["Plugin.dll"]), /absolute/);
+    await assert.rejects(api.addServerExtensions([path.join(root, "plugins", "Plugin.txt")]), /\.dll/);
+    await assert.rejects(api.addServerExtensions([plugin, path.join(root, "Missing.dll")]), /does not exist/);
+    assert.deepEqual(server.registry.paths(), []);
+    assert.deepEqual(server.calls, []);
+  });
+
+  it("restarts a running server once and settles when it runs with them", async () => {
+    const server = fakeServer({ phase: "running", solution: sln });
+    const api = createApi(server.deps);
+    await api.addServerExtensions([plugin, other]);
+    assert.deepEqual(server.calls, ["restart"]);
+    assert.equal(api.status.phase, "running");
+    assert.deepEqual(api.status.serverExtensions, [plugin, other]);
+  });
+
+  it("does not restart for assemblies the server loaded already", async () => {
+    const server = fakeServer({ phase: "running", solution: sln });
+    const api = createApi(server.deps);
+    await api.addServerExtensions([plugin]);
+    await api.addServerExtensions([plugin]);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("settles at once while the server is off, and keeps them for its start", async () => {
+    const server = fakeServer({ phase: "stopped" });
+    const api = createApi(server.deps);
+    await api.addServerExtensions([plugin]);
+    assert.deepEqual(server.calls, []);
+    assert.deepEqual(server.registry.paths(), [plugin]);
+  });
+
+  it("lets a server that is still starting load them without a restart", async () => {
+    const server = fakeServer({ phase: "starting" });
+    const api = createApi(server.deps);
+    const added = api.addServerExtensions([plugin]);
+    await tick();
+    server.set({ phase: "running", serverExtensions: server.registry.paths() });
+    await added;
+    assert.deepEqual(server.calls, []);
+  });
+
+  it("takes them out again on dispose, without a restart (the server drops them at its next start)", async () => {
+    const server = fakeServer({ phase: "running", solution: sln });
+    const api = createApi(server.deps);
+    const registration = await api.addServerExtensions([plugin]);
+    registration.dispose();
+    assert.deepEqual(server.registry.paths(), []);
+    assert.deepEqual(server.calls, ["restart"]);
+  });
+
+  it("hands out a copy of the loaded list", async () => {
+    const server = fakeServer({ phase: "running", solution: sln });
+    const api = createApi(server.deps);
+    await api.addServerExtensions([plugin]);
+    api.status.serverExtensions?.push(other);
+    assert.deepEqual(api.status.serverExtensions, [plugin]);
   });
 });

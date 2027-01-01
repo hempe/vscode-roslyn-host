@@ -10,6 +10,8 @@
 //   CSLS_CACHE           kept between runs: the downloaded language server and debugger, VS Code (default: $CSLS_WORK/../cache)
 //   CSLS_MS_EXTENSIONS   folder with ms-dotnettools.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "ms" scenario);
 //                        unset: fetched from the Marketplace into CSLS_CACHE (no account needed)
+//   CSLS_SERVER_EXTENSION a server extension assembly (Shinobi .NET Studio's Shinobi.Refactorings.dll for Roslyn
+//                        5.13+) for the "own" scenario's server extension steps; unset: those steps are not run
 //   CSLS_FORK_EXTENSIONS folder with muhammad-sammy.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "fork" scenario);
 //                        unset: fetched from Open VSX (the runtime from the Marketplace) into CSLS_CACHE
 // Prints one line per step and writes $CSLS_WORK/summary.json. Exit code 0 only when every step passed.
@@ -162,6 +164,7 @@ async function runScenario(scenario) {
         CSLS_CONFLICT_ID: conflictId ?? "",
         CSLS_WORKSPACE: workspace,
         CSLS_RESULTS: results,
+        CSLS_SERVER_EXTENSION: process.env.CSLS_SERVER_EXTENSION ?? "",
       },
     });
   } catch (err) {

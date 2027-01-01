@@ -13,15 +13,29 @@ import { pickDebugger, type DotnetDebugger } from "./debug/debuggers.js";
 import { NetcoredbgDebugger } from "./debug/netcoredbgDebugger.js";
 import { createApi } from "./host/apiImpl.js";
 import { currentHost } from "./host/hostWorkspace.js";
+import { manifestServerExtensions, ServerExtensionRegistry } from "./host/serverExtensions.js";
 import { activateLanguageServer } from "./languageServer/activate.js";
 import { COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
 import { setBuildConfiguration } from "./solutionExplorer/buildConfiguration/buildConfigurationState.js";
 
 export function activate(context: vscode.ExtensionContext): CSharpLanguageServerApi {
   const debugging = activateDebugAdapter(context);
-  const { controller, state } = activateLanguageServer(context);
+  const serverExtensions = new ServerExtensionRegistry();
+  // Before the first start: the assemblies installed extensions list in their manifests.
+  const readManifests = () => serverExtensions.setManifestPaths(manifestServerExtensions(vscode.extensions.all).filter((file) => existsSync(file)));
+  readManifests();
+  const { controller, state } = activateLanguageServer(context, { serverExtensions: () => serverExtensions.paths() });
+  context.subscriptions.push(
+    vscode.extensions.onDidChange(() => {
+      if (readManifests()) {
+        void controller.followServerExtensions();
+      }
+    }),
+  );
   return createApi({
     state,
+    serverExtensions,
+    followServerExtensions: () => controller.followServerExtensions(),
     restart: () => controller.restart(),
     followBuildConfiguration: () => controller.followBuildConfiguration(),
     setBuildConfiguration,

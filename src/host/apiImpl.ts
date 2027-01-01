@@ -6,6 +6,7 @@ import * as path from "node:path";
 import type { CSharpLanguageServerApi, ServerCodeAction } from "../api.js";
 import type { DebuggerStatus } from "../debug/debugState.js";
 import type { ServerPhase, ServerStatus } from "../languageServer/serverState.js";
+import { ServerExtensionRegistry } from "./serverExtensions.js";
 import { awaitHostSolutionChoice, hostSolution, registerHost, setHostProjects, setHostSolution } from "./hostWorkspace.js";
 
 interface Disposable {
@@ -27,6 +28,10 @@ export interface ApiDeps {
   /** The controller's followBuildConfiguration: restarts a server launched with another configuration. */
   followBuildConfiguration(): Promise<void>;
   setBuildConfiguration(name: string): void;
+  /** The extension assemblies the server loads at its start. */
+  serverExtensions: Pick<ServerExtensionRegistry, "add">;
+  /** The controller's followServerExtensions: restarts a running server that lacks one of them. */
+  followServerExtensions(): Promise<void>;
   /** The running language client, if any. */
   client(): Client | undefined;
   /** Runs the server's nested-code-action helper command (only registered while the server runs). */
@@ -154,6 +159,17 @@ export function createApi(deps: ApiDeps): CSharpLanguageServerApi {
       await until(isSettled);
     },
 
+    async addServerExtensions(assemblyPaths) {
+      if (assemblyPaths.length === 0) {
+        throw new Error("addServerExtensions needs at least one assembly.");
+      }
+      const files = assemblyPaths.map((file) => ServerExtensionRegistry.validate(file, deps.fileExists));
+      const registration = deps.serverExtensions.add(files);
+      await deps.followServerExtensions();
+      await until((status) => isOff(status) || (status.phase === "running" && files.every((f) => status.serverExtensions?.includes(f))));
+      return registration as never;
+    },
+
     async sendServerRequest(type, params, token) {
       // No trailing undefined: vscode-jsonrpc would send it as a second positional parameter, and the
       // server would look for "<method>/2".
@@ -225,5 +241,6 @@ function copy(status: ServerStatus): ServerStatus {
     projects: status.projects ? [...status.projects] : undefined,
     razor: status.razor ? { ...status.razor } : undefined,
     conflictWith: status.conflictWith ? { ...status.conflictWith } : undefined,
+    serverExtensions: status.serverExtensions ? [...status.serverExtensions] : undefined,
   };
 }

@@ -66,3 +66,16 @@ export const CONFLICTING_EXTENSIONS: readonly { id: string; name: string }[] = [
   { id: "muhammad-sammy.csharp", name: "C# extension (Open VSX)" },
   { id: "jomblebee.jomblebee-csharp-solution-explorer", name: "C# Solution Explorer by jomblebee" },
 ];
+
+/**
+ * The manifest key other extensions list their server extension assemblies under, relative to their
+ * folder: the C# extension's (`contributes.csharpExtensionLoadPaths`). An extension written for the
+ * C# extension's server then works with this one unchanged; host/serverExtensions.ts reads it.
+ */
+export const SERVER_EXTENSION_MANIFEST_KEY = "csharpExtensionLoadPaths";
+
+/**
+ * Publishers whose manifest assemblies are meant for the C# extension's own server (C# Dev Kit and
+ * its components need Microsoft's brokered services); they are not loaded into ours.
+ */
+export const SERVER_EXTENSION_SKIPPED_PUBLISHERS: readonly string[] = ["ms-dotnettools"];

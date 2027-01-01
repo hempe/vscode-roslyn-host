@@ -102,6 +102,25 @@ export interface CSharpLanguageServerApi {
    */
   applyCodeAction(action: ServerCodeAction): Promise<boolean>;
 
+  /**
+   * Loads .NET assemblies into the server as extensions (Roslyn's `--extension`, what the C# extension
+   * does with `csharpExtensionLoadPaths`): code refactoring providers, analyzers, and handlers that
+   * `sendServerRequest` reaches with `server/_vs_activateExtension` and
+   * `textDocument/_vs_dispatchExtensionMessage` (README.md, "Server extensions"). Full paths of `.dll`
+   * files. A manifest can list them instead (`contributes.csharpExtensionLoadPaths`, relative to the
+   * extension's folder): they are then loaded at the first start, with no restart.
+   *
+   * The server loads extensions only when it starts: a running server that lacks one restarts once
+   * (assemblies added while it starts are picked up by that start). Resolves when the server runs with
+   * them (`status.serverExtensions` lists them), or at once while it is off; it loads them when it
+   * starts. Razor's own extension is still loaded by the server itself.
+   *
+   * Disposing the returned Disposable takes them out of the list; the server drops them at its next
+   * start (no restart for that). Rejects on an empty list, a path that is not absolute, not a `.dll`, or
+   * does not exist; nothing is added then.
+   */
+  addServerExtensions(assemblyPaths: readonly string[]): Promise<vscode.Disposable>;
+
   /** Plugs in the host's hooks until the returned Disposable is disposed. One host at a time: throws while another is registered. */
   registerHost(host: CSharpLanguageServerHost): vscode.Disposable;
 

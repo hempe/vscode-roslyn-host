@@ -33,6 +33,14 @@ export interface ConsumerExports {
   sendServerRequest(method: string, params: unknown): Promise<unknown>;
   sendServerNotification(method: string, params: unknown): Promise<void>;
   applyCodeAction(action: ServerCodeAction): Promise<boolean>;
+  /** Adds extension assemblies to the server; the registration stays until the window closes. */
+  addServerExtensions(files: string[]): Promise<void>;
+  /**
+   * Offers a code action "Move <type> to namespace <target>" on a type's name, the way Shinobi .NET
+   * Studio does with its refactorings assembly: the plug-in's handlers run in the server, reached with
+   * sendServerRequest (`server/_vs_activateExtension`, then `textDocument/_vs_dispatchExtensionMessage`).
+   */
+  enableMoveTypeNamespace(assembly: string, target: string): void;
   registerHost(): void;
   unregisterHost(): void;
   status(): ServerStatus;
@@ -98,6 +106,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
     sendServerRequest: (method, params) => use("sendServerRequest", () => api.sendServerRequest(method, params)),
     sendServerNotification: (method, params) => use("sendServerNotification", () => api.sendServerNotification(method, params)),
     applyCodeAction: (action) => use("applyCodeAction", () => api.applyCodeAction(action)),
+    addServerExtensions: async (files) => {
+      context.subscriptions.push(await use("addServerExtensions", () => api.addServerExtensions(files)));
+    },
+    enableMoveTypeNamespace: (assembly, target) => context.subscriptions.push(...moveTypeNamespace(api, assembly, target)),
     registerHost: () => {
       registration = use("registerHost", () => api.registerHost(host));
       context.subscriptions.push(registration);
@@ -132,6 +144,95 @@ export async function activate(context: vscode.ExtensionContext): Promise<Consum
 }
 
 export function deactivate(): void {}
+
+/** What Shinobi.Refactorings' handlers answer (its HandlerReply): the result, or why there is none. */
+interface HandlerReply<R> {
+  value?: R;
+  refusal?: string;
+  error?: string;
+}
+
+interface TextEditJson {
+  startLine: number;
+  startCharacter: number;
+  endLine: number;
+  endCharacter: number;
+  newText: string;
+}
+
+interface MoveResult {
+  edits: TextEditJson[];
+  newFilePath?: string;
+  newFileContent?: string;
+  others?: { path: string; edits: TextEditJson[] }[];
+}
+
+const MOVE_COMMAND = "csharpLanguageServerApiConsumer.moveTypeNamespace";
+
+function moveTypeNamespace(api: CSharpLanguageServerApi, assembly: string, target: string): vscode.Disposable[] {
+  let activated: Promise<unknown> | undefined;
+  const dispatch = async <R>(uri: vscode.Uri, handler: string, message: unknown): Promise<R | undefined> => {
+    // Once per server: it knows the handlers of an assembly only after this.
+    activated ??= api.sendServerRequest("server/_vs_activateExtension", { assemblyFilePath: assembly }).catch((err: unknown) => {
+      activated = undefined;
+      throw err;
+    });
+    await activated;
+    const reply = (await api.sendServerRequest("textDocument/_vs_dispatchExtensionMessage", {
+      textDocument: { uri: uri.toString() },
+      messageName: handler,
+      message: JSON.stringify(message),
+      assemblyFilePath: assembly,
+    })) as { response?: string };
+    const answer = reply.response ? (JSON.parse(reply.response) as HandlerReply<R>) : undefined;
+    if (answer?.refusal || answer?.error) {
+      throw new Error(answer.refusal ?? answer.error);
+    }
+    return answer?.value;
+  };
+  const toRange = (e: TextEditJson) => new vscode.Range(e.startLine, e.startCharacter, e.endLine, e.endCharacter);
+  return [
+    vscode.languages.registerCodeActionsProvider(
+      { language: "csharp" },
+      {
+        async provideCodeActions(document, range) {
+          const position = { line: range.start.line, character: range.start.character };
+          const info = await dispatch<{ typeName: string; refusal?: string }>(
+            document.uri,
+            "Shinobi.Refactorings.MoveTypeNamespaceInfoHandler",
+            { position },
+          ).catch(() => undefined);
+          if (!info || info.refusal) {
+            return [];
+          }
+          const title = `Move ${info.typeName} to namespace ${target}`;
+          const action = new vscode.CodeAction(title, vscode.CodeActionKind.Refactor);
+          action.command = { command: MOVE_COMMAND, title, arguments: [document.uri, position] };
+          return [action];
+        },
+      },
+    ),
+    vscode.commands.registerCommand(MOVE_COMMAND, async (uri: vscode.Uri, position: { line: number; character: number }) => {
+      const result = await dispatch<MoveResult>(uri, "Shinobi.Refactorings.MoveTypeNamespaceHandler", { position, namespace: target });
+      if (!result) {
+        return false;
+      }
+      const edit = new vscode.WorkspaceEdit();
+      for (const e of result.edits) {
+        edit.replace(uri, toRange(e), e.newText);
+      }
+      for (const other of result.others ?? []) {
+        for (const e of other.edits) {
+          edit.replace(vscode.Uri.file(other.path), toRange(e), e.newText);
+        }
+      }
+      if (result.newFilePath && result.newFileContent !== undefined) {
+        edit.createFile(vscode.Uri.file(result.newFilePath), { contents: Buffer.from(result.newFileContent) });
+      }
+      return vscode.workspace.applyEdit(edit);
+    }),
+  ];
+}
 
 function dotnet(args: string[]): Promise<void> {
   // A plain child process: a real host's restore would show progress in its UI.

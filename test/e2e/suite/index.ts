@@ -105,6 +105,7 @@ export async function run(): Promise<void> {
     program: path.join(ws, "App", "Program.cs"),
     razor: path.join(ws, "Web", "Components", "Counter.razor"),
     dll: path.join(ws, "App", "bin", "Debug", "net10.0", "App.dll"),
+    shapes: path.join(ws, "App", "Shapes.cs"),
   };
   let consumer!: ConsumerExports;
 
@@ -140,7 +141,59 @@ export async function run(): Promise<void> {
   }
 }
 
-type Paths = Record<"sln" | "app" | "web" | "program" | "razor" | "dll", string>;
+type Paths = Record<"sln" | "app" | "web" | "program" | "razor" | "dll" | "shapes", string>;
+
+/**
+ * A server extension assembly (CSLS_SERVER_EXTENSION: Shinobi .NET Studio's Shinobi.Refactorings.dll
+ * for Roslyn 5.13+) loaded through the API, and one of its refactorings offered as a code action and
+ * applied through the server. The later steps (C# and Razor diagnostics) then run with it loaded.
+ */
+async function serverExtension(consumer: ConsumerExports, paths: Paths): Promise<void> {
+  const assembly = process.env.CSLS_SERVER_EXTENSION;
+  await step("addServerExtensions refuses a missing assembly and adds nothing", async () => {
+    let message = "";
+    await consumer.addServerExtensions([path.join(path.dirname(paths.sln), "Missing.dll")]).catch((err: unknown) => (message = String(err)));
+    assert(/does not exist/.test(message), `addServerExtensions: ${message || "resolved"}`);
+    assert(!consumer.status().serverExtensions, JSON.stringify(consumer.status().serverExtensions));
+  });
+  if (!assembly) {
+    results.push({ name: "a server extension loads and its refactoring applies", ok: true, ms: 0, note: "not run: CSLS_SERVER_EXTENSION is unset" });
+    return;
+  }
+
+  await step("addServerExtensions restarts the server once with the assembly, and Razor still loads", async () => {
+    const before = consumer.phases.length;
+    await withTimeout(consumer.addServerExtensions([assembly]), 5 * MIN, "addServerExtensions");
+    const status = consumer.status();
+    assert(status.phase === "running" && status.serverExtensions?.includes(assembly), JSON.stringify(status));
+    const seen = consumer.phases.slice(before);
+    const restarts = seen.filter((p, i) => p === "restarting" && seen[i - 1] !== "restarting").length;
+    assert(restarts === 1, `restarts: ${restarts} (${seen.join(" > ")})`);
+    assert(status.razor?.loaded === true, `razor: ${JSON.stringify(status.razor)}`);
+    await consumer.waitForStatus((s) => s.phase === "running" && !s.activity, 5 * MIN, "the projects to load again");
+    await withTimeout(consumer.addServerExtensions([assembly]), MIN, "addServerExtensions again");
+    assert(consumer.phases.slice(before).filter((p) => p === "restarting").length === seen.filter((p) => p === "restarting").length, "the second add restarted the server");
+    return `${seen.join(" > ")}; razor ${JSON.stringify(status.razor)}`;
+  });
+
+  await step("the extension's refactoring shows as a code action and applies through the server", async () => {
+    consumer.enableMoveTypeNamespace(assembly, "App.Geometry");
+    const shapes = await vscode.workspace.openTextDocument(paths.shapes);
+    await vscode.window.showTextDocument(shapes);
+    const line = shapes.getText().split("\n").findIndex((l) => l.includes("class Circle"));
+    const at = new vscode.Position(line, shapes.lineAt(line).text.indexOf("Circle") + 1);
+    const action = await waitFor("the Move Circle code action", 3 * MIN, async () => {
+      const all = await vscode.commands.executeCommand<vscode.CodeAction[]>("vscode.executeCodeActionProvider", shapes.uri, new vscode.Range(at, at));
+      return all.find((a) => a.title === "Move Circle to namespace App.Geometry");
+    });
+    assert(action.command, "the code action has no command");
+    const applied = await vscode.commands.executeCommand<boolean>(action.command.command, ...(action.command.arguments ?? []));
+    assert(applied === true, `applyEdit: ${String(applied)}`);
+    const text = await waitFor("the new namespace in Shapes.cs", 30_000, () => (shapes.getText().includes("namespace App.Geometry") ? shapes.getText() : undefined));
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    return text.split("\n").find((l) => l.startsWith("namespace"));
+  });
+}
 
 async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
   await step(
@@ -155,6 +208,8 @@ async function own(consumer: ConsumerExports, paths: Paths): Promise<void> {
     },
     { critical: true },
   );
+
+  await serverExtension(consumer, paths);
 
   await step("the restore check asks the host's assetsFile hook once the projects are loaded", async () => {
     return waitFor("an assetsFile call", 2 * MIN, () => consumer.hostCalls.find((c) => c.startsWith("assetsFile ")));
