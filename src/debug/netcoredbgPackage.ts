@@ -11,6 +11,7 @@ import { debugSetting } from "../identity.js";
  * dependency-updates workflow proposes a new release as a pull request, whose integration tests
  * download and run it on all three systems. Before merging one, see the spike notes and re-check
  * `assetName`, since the macOS asset switched from `.tar.gz` to `.zip` between 3.1.3 and 3.2.0.
+ * Then run `npx tsx scripts/update-download-pins.ts` for the SHA-512 pins (`src/shared/downloadPins.ts`).
  */
 export const NETCOREDBG_VERSION = "3.2.0-1092";
 

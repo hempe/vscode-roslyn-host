@@ -26,4 +26,9 @@ export class NetcoredbgDebugger implements DotnetDebugger {
   createDebugAdapterDescriptor(session: vscode.DebugSession): Promise<vscode.DebugAdapterDescriptor> {
     return this.factory.createDebugAdapterDescriptor(session);
   }
+
+  /** Releases the factory's lease on the cached debugger version. */
+  dispose(): void {
+    this.factory.dispose();
+  }
 }

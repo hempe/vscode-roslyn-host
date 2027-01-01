@@ -57,6 +57,7 @@ function activateDebugAdapter(context: vscode.ExtensionContext): { state: Debugg
   context.subscriptions.push(
     state,
     output,
+    dotnetDebugger,
     vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, {
       createDebugAdapterDescriptor: (session) => dotnetDebugger.createDebugAdapterDescriptor(session),
     }),

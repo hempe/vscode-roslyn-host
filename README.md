@@ -1,18 +1,19 @@
-# C# Language Server (Roslyn + netcoredbg)
+# <display name>
 
-A small VS Code extension that runs the Roslyn C# language server (with Razor) and the netcoredbg
-debugger, and gives other extensions an API to drive them. A Solution Explorer extension depends on
-it, tells it which solution to load, and gets IntelliSense, diagnostics, Razor and debugging without
-bundling a server of its own. Two such extensions installed side by side then share one server.
+The C# language server (Roslyn) and the .NET debugger (netcoredbg) for VS Code and other editors that use Open VSX, as one small extension that other extensions can depend on.
 
-Draft: not published, working name, publisher `placeholder`.
+- **Language server:** IntelliSense, diagnostics, navigation, refactorings and formatting for C#, and Razor (`.razor`, `.cshtml`) in the same server.
+- **Debugger:** netcoredbg, downloaded on first use.
+- **Shared:** an extension that builds on it asks this one for the server instead of starting its own, so only one server runs.
 
-## Credit
+The code comes from [C# Solution Explorer](https://github.com/Jomblebee/csharp-solution-explorer) by jomblebee (MIT, copyright jomblebee), extracted with its history. Our changes to his files are small and listed in [UPSTREAM-PATCHES.md](UPSTREAM-PATCHES.md), so they can go back to him.
 
-The language server client, the Razor cohosting, the downloads and the netcoredbg adapter are
-jomblebee's code from [C# Solution Explorer](https://github.com/Jomblebee/csharp-solution-explorer)
-(MIT, copyright jomblebee, see [LICENSE](LICENSE)), extracted with its history. Our changes to his
-files are small and listed in [UPSTREAM-PATCHES.md](UPSTREAM-PATCHES.md), so they can go back to him.
+## Install
+
+- VS Code Marketplace: `<marketplace link>`
+- Open VSX: `<open vsx link>`
+
+Needs a .NET SDK on the machine (`dotnet --version`).
 
 ## Plays well with others
 
@@ -135,4 +136,8 @@ What the API does not cover yet:
 ## Tests
 
 - `npm test`: the unit tests (`node --test`), no VS Code needed.
-- `test/e2e/run.sh`: the checks in a real VS Code, on an Xvfb display of their own. See [AGENTS.md](AGENTS.md).
+- `npm run test:integration`: the checks in a real VS Code (`test/e2e`). See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

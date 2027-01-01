@@ -32,11 +32,11 @@ function fakeServer(initial: ServerStatus, options: { mode?: string; files?: str
     },
     setDebugger(next: DebuggerStatus) {
       debuggerStatus = next;
-      for (const l of [...debuggerListeners]) l(debuggerStatus);
+      for (const l of [...debuggerListeners]) {l(debuggerStatus);}
     },
     set(next: Partial<ServerStatus>) {
       status = { ...status, ...next };
-      for (const l of [...listeners]) l(status);
+      for (const l of [...listeners]) {l(status);}
     },
     /** What the server does after a restart: runs again and loads what the host set. */
     async load() {

@@ -39,15 +39,17 @@ npm test                              # unit tests (node --test)
 npx tsx --test test/host/api.test.ts  # one file
 ```
 
-The checks in a real VS Code (Linux, needs Xvfb and the .NET SDK):
+The checks in a real VS Code (`npm run test:integration`; needs the .NET SDK):
 
 ```bash
-VSCODE_EXECUTABLE=/path/to/code \
-CSLS_MS_EXTENSIONS=/folder/with/ms-dotnettools.csharp-*/and/vscode-dotnet-runtime \
-CSLS_FORK_EXTENSIONS=/folder/with/muhammad-sammy.csharp-*/and/vscode-dotnet-runtime \
-CSLS_DISPLAY=:86 test/e2e/run.sh
+npm run test:integration                 # Windows, macOS; Linux under xvfb-run (as CI does)
+CSLS_DISPLAY=:86 test/e2e/run.sh         # Linux on this machine: starts an Xvfb display of its own
 ```
 
+- `VSCODE_EXECUTABLE` uses a VS Code you have; unset, @vscode/test-electron downloads one.
+- The `ms` and `fork` scenarios fetch Microsoft's C# extension from the Marketplace and the Open VSX
+  one from Open VSX (no account). `CSLS_MS_EXTENSIONS` / `CSLS_FORK_EXTENSIONS` point at local copies
+  instead.
 - Scenarios: `own` (no other C# extension), `ms` and `fork` (it stays off), `gone` (it comes back).
   `CSLS_SCENARIOS=own` runs one.
 - Each scenario gets its own profile, extensions folder, HOME, NuGet folder and fixture copy under

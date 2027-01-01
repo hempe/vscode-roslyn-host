@@ -1,0 +1,174 @@
+// Regenerates src/shared/downloadPins.ts: the SHA-512 and size of every file the extension
+// downloads, for the versions it pins. Run it after changing ROSLYN_LS_VERSION,
+// NETCOREDBG_VERSION or NETCOREDBG_OLDER_GLIBC_VERSION:
+//
+//   npx tsx scripts/update-download-pins.ts              # hash from the primary feed and GitHub
+//   npx tsx scripts/update-download-pins.ts --both-feeds # also download from the fallback feed
+//                                                        # and require the same bytes there
+//
+// Where the pins come from:
+// - Roslyn: the Azure feeds publish no checksum (neither the registration nor the v2 API has a
+//   package hash), so the script downloads each RID's .nupkg from the primary feed and hashes it.
+//   It checks the size against the feed's v2 `PackageSize`, and with --both-feeds that the
+//   fallback feed serves the identical file. (The .nupkg also carries Microsoft's NuGet signature;
+//   we don't verify that.)
+// - netcoredbg: GitHub publishes a SHA-256 `digest` for each release asset; the script downloads
+//   the asset, requires that digest to match, and pins the SHA-512 of the same bytes.
+//
+// The unit test test/shared/downloadPins.test.ts fails when a pinned version or a platform we
+// ship has no entry, so a version bump without a run of this script can't pass CI.
+
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { NETCOREDBG_OLDER_GLIBC_VERSION, NETCOREDBG_VERSION, assetName, releaseAssetUrl } from "../src/debug/netcoredbgPackage.js";
+import {
+  ROSLYN_FEED_INDEX,
+  ROSLYN_FEED_INDEX_FALLBACK,
+  ROSLYN_LS_VERSION,
+  nupkgUrl,
+  packageId,
+  parsePackageBaseAddress,
+} from "../src/languageServer/roslynPackage.js";
+import { DEBUGGER_RIDS, OLDER_GLIBC_DEBUGGER_RIDS, SERVER_RIDS } from "../src/shared/downloadPins.js";
+
+interface Hashed {
+  sha512: string;
+  sha256: string;
+  size: number;
+}
+
+async function hashUrl(url: string): Promise<Hashed> {
+  const res = await fetch(url, { headers: { accept: "application/octet-stream" } });
+  if (!res.ok || !res.body) {
+    throw new Error(`${url}: ${res.status} ${res.statusText}`);
+  }
+  const sha512 = createHash("sha512");
+  const sha256 = createHash("sha256");
+  let size = 0;
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    sha512.update(chunk);
+    sha256.update(chunk);
+    size += chunk.length;
+  }
+  return { sha512: sha512.digest("hex"), sha256: sha256.digest("hex"), size };
+}
+
+async function json(url: string): Promise<unknown> {
+  const res = await fetch(url, { headers: { accept: "application/json" } });
+  if (!res.ok) {
+    throw new Error(`${url}: ${res.status} ${res.statusText}`);
+  }
+  return res.json();
+}
+
+async function feedInfo(indexUrl: string): Promise<{ flat: string; v2?: string }> {
+  const index = await json(indexUrl);
+  const flat = parsePackageBaseAddress(index);
+  if (!flat) {
+    throw new Error(`${indexUrl} advertises no PackageBaseAddress`);
+  }
+  const resources = (index as { resources: { "@id": string; "@type": string }[] }).resources;
+  const v2 = resources.find((r) => r["@type"].startsWith("LegacyGallery"))?.["@id"];
+  return { flat, v2 };
+}
+
+async function v2PackageSize(v2: string, id: string, version: string): Promise<number | undefined> {
+  const res = await fetch(`${v2.replace(/\/$/, "")}/Packages(Id='${id}',Version='${version}')`);
+  const match = /<d:PackageSize[^>]*>(\d+)</.exec(await res.text());
+  return match ? Number(match[1]) : undefined;
+}
+
+async function roslynPins(bothFeeds: boolean): Promise<Record<string, Hashed>> {
+  const primary = await feedInfo(ROSLYN_FEED_INDEX);
+  const fallback = bothFeeds ? await feedInfo(ROSLYN_FEED_INDEX_FALLBACK) : undefined;
+  const pins: Record<string, Hashed> = {};
+  for (const rid of SERVER_RIDS) {
+    process.stderr.write(`roslyn ${ROSLYN_LS_VERSION} ${rid}… `);
+    const hashed = await hashUrl(nupkgUrl(primary.flat, rid, ROSLYN_LS_VERSION));
+    const declared = primary.v2 ? await v2PackageSize(primary.v2, packageId(rid), ROSLYN_LS_VERSION) : undefined;
+    if (declared !== undefined && declared !== hashed.size) {
+      throw new Error(`${rid}: the feed declares ${declared} bytes, the download had ${hashed.size}`);
+    }
+    if (fallback) {
+      const other = await hashUrl(nupkgUrl(fallback.flat, rid, ROSLYN_LS_VERSION));
+      if (other.sha512 !== hashed.sha512) {
+        throw new Error(`${rid}: the fallback feed serves a different file`);
+      }
+    }
+    process.stderr.write(`${hashed.size} bytes${declared ? " (size as declared)" : ""}${fallback ? ", same on the fallback feed" : ""}\n`);
+    pins[rid] = hashed;
+  }
+  return pins;
+}
+
+async function githubDigests(version: string): Promise<Map<string, string>> {
+  const release = (await json(`https://api.github.com/repos/Samsung/netcoredbg/releases/tags/${version}`)) as {
+    assets: { name: string; digest?: string }[];
+  };
+  return new Map(release.assets.filter((a) => a.digest).map((a) => [a.name, a.digest as string]));
+}
+
+async function netcoredbgPins(version: string, rids: readonly (typeof DEBUGGER_RIDS)[number][]): Promise<Record<string, Hashed>> {
+  const digests = await githubDigests(version);
+  const pins: Record<string, Hashed> = {};
+  for (const rid of rids) {
+    process.stderr.write(`netcoredbg ${version} ${rid}… `);
+    const hashed = await hashUrl(releaseAssetUrl(rid, version));
+    const digest = digests.get(assetName(rid));
+    if (!digest) {
+      throw new Error(`GitHub publishes no digest for ${assetName(rid)} of ${version}`);
+    }
+    if (digest !== `sha256:${hashed.sha256}`) {
+      throw new Error(`${assetName(rid)}: GitHub's digest ${digest} does not match the download (sha256:${hashed.sha256})`);
+    }
+    process.stderr.write(`${hashed.size} bytes, GitHub's SHA-256 digest matches\n`);
+    pins[rid] = hashed;
+  }
+  return pins;
+}
+
+function render(table: Record<string, Record<string, Hashed>>): string {
+  const lines: string[] = [];
+  for (const [version, rids] of Object.entries(table)) {
+    lines.push(`  ${JSON.stringify(version)}: {`);
+    for (const [rid, h] of Object.entries(rids)) {
+      lines.push(`    ${JSON.stringify(rid)}: {`);
+      lines.push(`      sha512: ${JSON.stringify(h.sha512)},`);
+      lines.push(`      size: ${h.size},`);
+      lines.push("    },");
+    }
+    lines.push("  },");
+  }
+  return lines.join("\n");
+}
+
+async function main(): Promise<void> {
+  const bothFeeds = process.argv.includes("--both-feeds");
+  const roslyn = { [ROSLYN_LS_VERSION]: await roslynPins(bothFeeds) };
+  const debuggers: Record<string, Record<string, Hashed>> = {
+    [NETCOREDBG_VERSION]: await netcoredbgPins(NETCOREDBG_VERSION, DEBUGGER_RIDS),
+  };
+  debuggers[NETCOREDBG_OLDER_GLIBC_VERSION] = await netcoredbgPins(NETCOREDBG_OLDER_GLIBC_VERSION, OLDER_GLIBC_DEBUGGER_RIDS);
+
+  const file = path.join(import.meta.dirname, "..", "src", "shared", "downloadPins.ts");
+  const source = fs.readFileSync(file, "utf8");
+  const begin = "// BEGIN GENERATED";
+  const end = "// END GENERATED";
+  const generated =
+    `${begin} by scripts/update-download-pins.ts on ${new Date().toISOString().slice(0, 10)}; do not edit by hand.\n` +
+    `export const SERVER_PINS: PinTable = {\n${render(roslyn)}\n};\n\n` +
+    `export const DEBUGGER_PINS: PinTable = {\n${render(debuggers)}\n};\n${end}`;
+  const from = source.indexOf(begin);
+  const to = source.indexOf(end) + end.length;
+  if (from < 0 || to < end.length) {
+    throw new Error(`${file} has no generated block`);
+  }
+  fs.writeFileSync(file, source.slice(0, from) + generated + source.slice(to));
+  process.stderr.write(`Wrote ${file}\n`);
+}
+
+main().catch((err) => {
+  process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});

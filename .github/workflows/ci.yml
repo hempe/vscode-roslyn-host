@@ -1,0 +1,131 @@
+name: CI
+
+# Every push to a branch and every pull request: types, lint, unit tests, the bundle and a .vsix
+# (with its contents and size checked) on Linux, Windows and macOS; then the tests in a real VS Code.
+# macOS runs but never blocks (continue-on-error): runners are scarce and slow to get.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request replaces the run still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No job pushes with git; nothing should find a token in .git/config.
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check-types
+      - run: npm run lint
+      - run: npm test
+
+      # A dry run: the version from package.json and the placeholders as they are (a release refuses them).
+      - name: Package the .vsix
+        run: npm run package
+
+      - name: Check the .vsix (only the shipped files, size limit)
+        run: npm run check:vsix
+
+      - name: Upload the .vsix
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: artifacts/*.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+  licenses:
+    name: Notices and placeholders
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # Fails when a shipped dependency carries a licence not on the allow-list, when
+      # THIRD_PARTY_NOTICES.md no longer matches the dependency tree, or names a file that is gone.
+      - run: npm run notices:check
+
+      # Only lists them (in the run's summary); the release workflow fails on them.
+      - run: npm run check:placeholders -- --report
+
+  integration:
+    name: VS Code tests (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Is there an integration test suite?
+        id: suite
+        shell: bash
+        run: |
+          if node -e "process.exit(require('./package.json').scripts?.['test:integration'] ? 0 : 1)"; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped: package.json has no test:integration script yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.suite.outputs.present == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # The language server needs a .NET SDK to load projects.
+      - if: steps.suite.outputs.present == 'true'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - if: steps.suite.outputs.present == 'true'
+        run: npm ci
+
+      # Linux runners have no display: VS Code gets its own X server from xvfb-run.
+      - name: Integration tests (Linux, Xvfb)
+        if: steps.suite.outputs.present == 'true' && runner.os == 'Linux'
+        run: xvfb-run -a npm run test:integration
+
+      - name: Integration tests
+        if: steps.suite.outputs.present == 'true' && runner.os != 'Linux'
+        run: npm run test:integration

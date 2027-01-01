@@ -18,6 +18,8 @@ export interface DotnetDebugger {
   acquire(): Promise<DebugAdapterCommand>;
   /** The adapter for one debug session of DEBUGGER_TYPE. */
   createDebugAdapterDescriptor(session: vscode.DebugSession): Promise<vscode.DebugAdapterDescriptor>;
+  /** Releases what it holds (a lease on the cached version, processes). */
+  dispose(): void;
 }
 
 export const DEFAULT_DEBUGGER = "netcoredbg";

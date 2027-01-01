@@ -1,29 +1,33 @@
 // Runs the checks in test/e2e/suite in a real VS Code, once per scenario, each with its own profile,
-// extensions folder and copy of the fixture under CSLS_WORK. Use test/e2e/run.sh, which starts the
-// Xvfb display; this script refuses to run without DISPLAY set to something other than :0.
+// extensions folder and copy of the fixture under CSLS_WORK. `npm run test:integration` runs it.
+// On Linux it needs a display of its own: test/e2e/run.sh starts an Xvfb one (CI uses xvfb-run); it
+// refuses to run without DISPLAY, or with the desktop's :0. Windows and macOS run it directly.
 //
 // Environment:
 //   CSLS_WORK            work folder (default: a fresh folder under $TMPDIR)
 //   CSLS_SCENARIOS       comma-separated subset of: own, ms, fork, gone (default: all; gone needs fork)
 //   VSCODE_EXECUTABLE    the VS Code binary (default: downloaded by @vscode/test-electron into CSLS_CACHE)
 //   CSLS_CACHE           kept between runs: the downloaded language server and debugger, VS Code (default: $CSLS_WORK/../cache)
-//   CSLS_MS_EXTENSIONS   folder with ms-dotnettools.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "ms" scenario)
-//   CSLS_FORK_EXTENSIONS folder with muhammad-sammy.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "fork" scenario)
+//   CSLS_MS_EXTENSIONS   folder with ms-dotnettools.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "ms" scenario);
+//                        unset: fetched from the Marketplace into CSLS_CACHE (no account needed)
+//   CSLS_FORK_EXTENSIONS folder with muhammad-sammy.csharp-* and ms-dotnettools.vscode-dotnet-runtime-* (the "fork" scenario);
+//                        unset: fetched from Open VSX (the runtime from the Marketplace) into CSLS_CACHE
 // Prints one line per step and writes $CSLS_WORK/summary.json. Exit code 0 only when every step passed.
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
+import { fetchExtension } from "./fetchExtension.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 const SERVER_ID = "placeholder.csharp-language-server";
 
-if (!process.env.DISPLAY || /^:0(\.0)?$/.test(process.env.DISPLAY)) {
+if (process.platform === "linux" && (!process.env.DISPLAY || /^:0(\.0)?$/.test(process.env.DISPLAY))) {
   console.error("DISPLAY must be an Xvfb display of your own (test/e2e/run.sh starts one); refusing to open windows on the desktop.");
   process.exit(2);
 }
@@ -79,10 +83,10 @@ for (const scenario of scenarios) {
   console.log(`\n== ${scenario}: ${outcome.ok ? "PASS" : "FAIL"} (${outcome.seconds} s)`);
   for (const r of outcome.results) {
     console.log(`  ${r.ok ? "ok  " : "FAIL"} ${r.name} (${Math.round(r.ms / 100) / 10} s)${r.note ? ` — ${r.note}` : ""}`);
-    if (!r.ok) console.log(`       ${String(r.error).split("\n").slice(0, 3).join("\n       ")}`);
+    if (!r.ok) {console.log(`       ${String(r.error).split("\n").slice(0, 3).join("\n       ")}`);}
   }
-  if (outcome.error) console.log(`  ${outcome.error}`);
-  for (const clash of outcome.clashes ?? []) console.log(`  FAIL command clash in the extension host log: ${clash}`);
+  if (outcome.error) {console.log(`  ${outcome.error}`);}
+  for (const clash of outcome.clashes ?? []) {console.log(`  FAIL command clash in the extension host log: ${clash}`);}
   writeFileSync(path.join(work, "summary.json"), JSON.stringify(summary, null, 2));
 }
 process.exit(allOk ? 0 : 1);
@@ -99,19 +103,19 @@ async function runScenario(scenario) {
 
   let conflictId;
   if (scenario === "ms" || scenario === "fork") {
-    const source = scenario === "ms" ? process.env.CSLS_MS_EXTENSIONS : process.env.CSLS_FORK_EXTENSIONS;
-    if (!source || !existsSync(source)) throw new Error(`the ${scenario} scenario needs ${scenario === "ms" ? "CSLS_MS_EXTENSIONS" : "CSLS_FORK_EXTENSIONS"}`);
     conflictId = scenario === "ms" ? "ms-dotnettools.csharp" : "muhammad-sammy.csharp";
+    const source = (scenario === "ms" ? process.env.CSLS_MS_EXTENSIONS : process.env.CSLS_FORK_EXTENSIONS) ?? (await fetchConflicting(conflictId));
+    if (!existsSync(source)) {throw new Error(`${source} does not exist`);}
     for (const name of readdirSync(source)) {
       if (name.startsWith(`${conflictId}-`) || name.startsWith("ms-dotnettools.vscode-dotnet-runtime-")) {
         cpSync(path.join(source, name), path.join(extensionsDir, name), { recursive: true });
       }
     }
   }
-  if (conflictId) writeExtensionsList(extensionsDir);
+  if (conflictId) {writeExtensionsList(extensionsDir);}
   if (scenario === "gone") {
     for (const name of readdirSync(extensionsDir)) {
-      if (name.startsWith("muhammad-sammy.csharp-")) rmSync(path.join(extensionsDir, name), { recursive: true, force: true });
+      if (name.startsWith("muhammad-sammy.csharp-")) {rmSync(path.join(extensionsDir, name), { recursive: true, force: true });}
     }
     // VS Code's list of installed extensions; without the entry it does not look for the folder.
     const list = path.join(extensionsDir, "extensions.json");
@@ -142,7 +146,7 @@ async function runScenario(scenario) {
   }, null, 2));
   const storage = path.join(settingsDir, "globalStorage", SERVER_ID);
   const cachedStorage = path.join(cache, "globalStorage");
-  if (existsSync(cachedStorage) && !existsSync(storage)) cpSync(cachedStorage, storage, { recursive: true });
+  if (existsSync(cachedStorage) && !existsSync(storage)) {cpSync(cachedStorage, storage, { recursive: true });}
 
   const results = path.join(dir, "results.json");
   rmSync(results, { force: true });
@@ -164,12 +168,20 @@ async function runScenario(scenario) {
     runError = String(err);
   }
 
-  if (scenario === "own" && existsSync(storage) && !existsSync(cachedStorage)) cpSync(storage, cachedStorage, { recursive: true });
+  if (scenario === "own" && existsSync(storage) && !existsSync(cachedStorage)) {cpSync(storage, cachedStorage, { recursive: true });}
 
   const clashes = findClashes(path.join(userData, "logs"));
   const parsed = existsSync(results) ? JSON.parse(readFileSync(results, "utf8")) : { results: [] };
   const ok = !runError && clashes.length === 0 && parsed.results.length > 0 && parsed.results.every((r) => r.ok);
   return { scenario, ok, results: parsed.results, clashes, ...(runError && !parsed.results.some((r) => !r.ok) ? { error: runError } : {}) };
+}
+
+/** Fetches the conflicting extension and the .NET runtime extension it depends on; the folder holding both. */
+async function fetchConflicting(id) {
+  const folder = path.join(cache, "extensions");
+  await fetchExtension(id, id === "ms-dotnettools.csharp" ? "marketplace" : "openvsx", folder);
+  await fetchExtension("ms-dotnettools.vscode-dotnet-runtime", "marketplace", folder);
+  return folder;
 }
 
 /** VS Code's list of installed extensions (extensions.json) for the folders copied in. */
@@ -182,7 +194,7 @@ function writeExtensionsList(extensionsDir) {
       return {
         identifier: { id: `${manifest.publisher}.${manifest.name}`.toLowerCase() },
         version: manifest.version,
-        location: { $mid: 1, path: location, scheme: "file" },
+        location: { $mid: 1, path: decodeURIComponent(pathToFileURL(location).pathname), scheme: "file" },
         relativeLocation: e.name,
         metadata: { installedTimestamp: Date.now(), ...(e.name.endsWith("-linux-x64") ? { targetPlatform: "linux-x64" } : {}) },
       };
@@ -194,12 +206,12 @@ function writeExtensionsList(extensionsDir) {
 function findClashes(logs) {
   const found = new Set();
   const walk = (dir) => {
-    if (!existsSync(dir)) return;
+    if (!existsSync(dir)) {return;}
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
+      if (entry.isDirectory()) {walk(full);}
       else if (entry.name.endsWith(".log")) {
-        for (const m of readFileSync(full, "utf8").matchAll(/command '([^']+)' already exists/g)) found.add(m[1]);
+        for (const m of readFileSync(full, "utf8").matchAll(/command '([^']+)' already exists/g)) {found.add(m[1]);}
       }
     }
   };

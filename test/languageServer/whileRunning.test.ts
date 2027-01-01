@@ -17,7 +17,7 @@ function fakeState(phase: ServerPhase) {
     },
     set(next: ServerPhase) {
       state.status = { phase: next };
-      for (const l of [...listeners]) l(state.status);
+      for (const l of [...listeners]) {l(state.status);}
     },
     listeners,
   };

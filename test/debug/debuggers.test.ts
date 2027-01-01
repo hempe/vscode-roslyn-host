@@ -9,6 +9,7 @@ const fake = (name: string): DotnetDebugger => ({
   name,
   acquire: async () => ({ command: `/bin/${name}`, args: [] }),
   createDebugAdapterDescriptor: async () => ({}) as never,
+  dispose: () => undefined,
 });
 
 describe("pickDebugger", () => {

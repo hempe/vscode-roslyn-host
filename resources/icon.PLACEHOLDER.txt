@@ -1,0 +1,9 @@
+<icon: 128x128 PNG>
+
+The extension's icon goes here as resources/icon.png (PNG, 128x128 pixels, no SVG: the stores
+reject SVG icons). Then:
+
+1. add "icon": "resources/icon.png" to package.json (top level, next to "license");
+2. delete this file.
+
+Until both are done, `npm run check:placeholders` fails, and with it the release workflow.

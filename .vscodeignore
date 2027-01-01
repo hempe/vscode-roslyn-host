@@ -1,0 +1,13 @@
+# The package holds only what the extension needs at run time. Everything is excluded first and
+# then the shipped files are named one by one: a new file in the repository stays out of the .vsix
+# until it is listed here. `npm run check:vsix` checks the result (scripts/check-vsix.mjs).
+# package.json is always packed; vsce adds its own manifest files.
+**
+!dist/**/*.js
+!syntaxes/*.json
+!*language-configuration.json
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!README.md
+!CHANGELOG.md
+!resources/icon.png

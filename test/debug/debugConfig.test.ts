@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import * as path from "node:path";
 import { buildAttachConfig, buildExternalAttachConfig, buildLaunchConfig, DEBUG_TYPE, devServerCommand, ownsRestart, packConfig, unpackConfig } from "../../src/debug/debugConfig.js";
 import type { ProjectOutput } from "../../src/debug/projectOutput.js";
 import type { ResolvedLaunchProfile } from "../../src/solutionExplorer/parsers/launchSettingsReader.js";
@@ -108,7 +109,8 @@ describe("buildLaunchConfig", () => {
       profile: profile({ workingDirectory: "bin/Debug" }),
     });
 
-    assert.equal(config.cwd, "/repo/src/Web/bin/Debug");
+    // Native path: on Windows it gains the current drive, `D:\repo\src\Web\bin\Debug`.
+    assert.equal(config.cwd, path.resolve(ROOT, "bin", "Debug"));
   });
 
   it("uses the MSBuild working directory when the profile does not set one", () => {

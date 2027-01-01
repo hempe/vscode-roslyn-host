@@ -19,6 +19,12 @@ describe("buildServerLaunch", () => {
     });
   });
 
+  it("runs `dotnet exec` with the muxer the runtime check found", () => {
+    const launch = buildServerLaunch({ entryPath: "/srv/lsp.dll", kind: "dll", dotnetPath: "/home/me/.dotnet/dotnet" }, "Warning", "/logs");
+    assert.equal(launch.command, "/home/me/.dotnet/dotnet");
+    assert.equal(launch.args[0], "exec");
+  });
+
   // Only `--csharpDesignTimePath` is passed; the Razor extension must NOT be passed via `--extension`
   // (the built-in-Razor server auto-loads it — passing it explicitly breaks the source-generator wiring).
   const razor = { csharpDesignTimePath: "/rz/Targets/CS.targets" };
@@ -77,5 +83,12 @@ describe("buildServerEnv", () => {
 
   it("replaces an inherited value however it is spelled", () => {
     assert.deepEqual(buildServerEnv({ CONFIGURATION: "Debug", configuration: "x" }, "Release"), { Configuration: "Release" });
+  });
+
+  it("points the server at the runtime the check found, over an inherited DOTNET_ROOT", () => {
+    assert.deepEqual(
+      buildServerEnv({ PATH: "/bin", dotnet_root: "/old" }, "Debug", { DOTNET_ROOT: "/new", DOTNET_ROOT_X64: "/new" }),
+      { PATH: "/bin", DOTNET_ROOT: "/new", DOTNET_ROOT_X64: "/new", Configuration: "Debug" },
+    );
   });
 });

@@ -3,7 +3,7 @@
 // directly, while the DLL build is launched via `dotnet exec` (macOS/neutral). Args follow the
 // reference implementations: `--logLevel=<level> --extensionLogDirectory <dir> --stdio`.
 
-import { ResolvedServer } from "./roslynDownloader.js";
+import type { ResolvedServer } from "./roslynAcquire.js";
 
 export interface ServerLaunch {
   command: string;
@@ -32,7 +32,7 @@ export interface RazorLaunch {
 }
 
 export function buildServerLaunch(
-  server: Pick<ResolvedServer, "entryPath" | "kind">,
+  server: Pick<ResolvedServer, "entryPath" | "kind" | "dotnetPath">,
   logLevel: string,
   logDir: string,
   razor?: RazorLaunch,
@@ -45,7 +45,7 @@ export function buildServerLaunch(
   }
   serverArgs.push("--stdio");
   if (server.kind === "dll") {
-    return { command: "dotnet", args: ["exec", server.entryPath, ...serverArgs], launch: "dotnet" };
+    return { command: server.dotnetPath ?? "dotnet", args: ["exec", server.entryPath, ...serverArgs], launch: "dotnet" };
   }
   return { command: server.entryPath, args: serverArgs, launch: "native" };
 }
@@ -55,10 +55,15 @@ export function buildServerLaunch(
  * `Configuration` the SDK defaults it only after Directory.Build.props, so conditions there on
  * `$(Configuration)` would be false, unlike in a build.
  */
-export function buildServerEnv(base: NodeJS.ProcessEnv, configuration: string): NodeJS.ProcessEnv {
+export function buildServerEnv(
+  base: NodeJS.ProcessEnv,
+  configuration: string,
+  runtimeEnv: Record<string, string> = {},
+): NodeJS.ProcessEnv {
   // Any other spelling goes: Windows would keep only one of the two, and not necessarily ours.
-  const others = Object.entries(base).filter(([name]) => name.toLowerCase() !== "configuration");
-  return { ...Object.fromEntries(others), Configuration: configuration };
+  const ours = new Set(["configuration", ...Object.keys(runtimeEnv).map((n) => n.toLowerCase())]);
+  const others = Object.entries(base).filter(([name]) => !ours.has(name.toLowerCase()));
+  return { ...Object.fromEntries(others), ...runtimeEnv, Configuration: configuration };
 }
 
 /**

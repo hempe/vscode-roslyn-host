@@ -1,0 +1,35 @@
+version: 2
+
+updates:
+  # vscode-jsonrpc, vscode-languageclient and yauzl ship inside the .vsix (bundled into
+  # dist/extension.js), so their fixes reach users only through a release.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # One pull request for the toolchain, one for what ships.
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime-dependencies:
+        dependency-type: production
+        update-types: [minor, patch]
+    ignore:
+      # Both describe the oldest editor we support (engines.vscode, Node 20 in its extension host):
+      # newer types let code call APIs that are missing there. Raise them with engines, on purpose.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/vscode"
+
+  # The workflows pin every action to a commit SHA with its version in a comment; Dependabot
+  # updates both together.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
