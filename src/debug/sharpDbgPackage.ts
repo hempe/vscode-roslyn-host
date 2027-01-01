@@ -78,5 +78,7 @@ export function sharpDbgStartFailureMessage(reason: string): string {
 export const SHARPDBG_FEATURES: AdapterFeatures = {
   emulateLogpointsAndHitCounts: false,
   readableValues: false,
+  // SharpDbg waits for the program as long as it takes; a failure is its own, with its own message.
+  configurationDoneFailureIsSlowStart: false,
   startFailureMessage: (reason) => sharpDbgStartFailureMessage(reason),
 };

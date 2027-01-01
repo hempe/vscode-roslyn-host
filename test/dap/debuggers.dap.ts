@@ -88,21 +88,21 @@ after(() => {
 for (const name of ADAPTERS) {
   describe(name, () => {
     let dbg: AdapterUnderTest;
-    before(async () => {
-      dbg = await findAdapter(name, path.join(WORK, "cache"));
-      console.log(`${name}: ${dbg.origin}`);
-    });
 
     for (const tfm of FRAMEWORKS) {
       describe(tfm, () => {
         const root = dotnetRootFor(tfm);
         const saved = { PATH: process.env.PATH, DOTNET_ROOT: process.env.DOTNET_ROOT };
-        before(() => {
+        before(async () => {
           // The debuggers start a .dll with the `dotnet` on PATH; DOTNET_ROOT for an apphost.
           if (root) {
             process.env.PATH = `${root}${path.delimiter}${saved.PATH}`;
             process.env.DOTNET_ROOT = root;
           }
+          // Found with this environment, as the extension would find it: SharpDbg then runs on the same
+          // .NET as the programs (on this machine a source-built runtime can't debug Microsoft's).
+          dbg = await findAdapter(name, path.join(WORK, "cache"));
+          console.log(`${name} ${tfm}: ${dbg.origin}`);
         });
         after(() => {
           for (const [key, value] of Object.entries(saved)) {
