@@ -47,7 +47,7 @@ export interface RuntimeProbe {
 
 export interface FoundRuntime {
   root: string;
-  /** The highest Microsoft.NETCore.App version there that qualifies. */
+  /** The Microsoft.NETCore.App version the server will run on there. */
   version: string;
   /** The `dotnet` muxer in `root`, for the `dotnet exec` launch. */
   dotnetPath: string;
@@ -197,7 +197,11 @@ export async function findDotnetRuntime(probe: RuntimeProbe, minMajor = MIN_RUNT
       .filter((v) => /^\d+\.\d+\.\d+/.test(v))
       .sort(compareVersions);
     search.searched.push({ root: candidate.root, source: candidate.source, versions });
-    const best = versions.filter((v) => major(v) >= minMajor).at(-1);
+    // What the host picks under `rollForward: Major`: the lowest major from minMajor up, and
+    // within it the latest patch.
+    const qualifying = versions.filter((v) => major(v) >= minMajor);
+    const lowestMajor = Math.min(...qualifying.map(major));
+    const best = qualifying.filter((v) => major(v) === lowestMajor).at(-1);
     if (!best) {
       return undefined;
     }

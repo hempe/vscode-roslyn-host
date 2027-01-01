@@ -146,6 +146,13 @@ describe("findDotnetRuntime on Linux", () => {
     assert.equal(result.found?.apphostFinds, true);
   });
 
+  it("names the runtime the host picks: the lowest major from 10 up, its latest patch", async () => {
+    const result = await findDotnetRuntime(
+      probe({ platform: "linux", roots: { "/usr/share/dotnet": ["8.0.34", "10.0.2", "10.0.16", "11.0.1"] } }),
+    );
+    assert.equal(result.found?.version, "10.0.16");
+  });
+
   it("accepts a newer major (the server rolls forward to it) and a preview", async () => {
     const only11 = await findDotnetRuntime(probe({ platform: "linux", roots: { "/usr/share/dotnet": ["11.0.1"] } }));
     assert.equal(only11.found?.version, "11.0.1");
