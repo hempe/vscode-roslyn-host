@@ -1,0 +1,22 @@
+name: Feature request
+description: Something the language server or the debugger should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task, and what gets in the way today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should it work?
+      description: What you would like to see. How another editor or extension does it helps.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do instead today
