@@ -1,61 +1,33 @@
-// Ours (skeleton). Activates the extracted language server and the netcoredbg debug adapter, and
+// Ours. Activates the extracted language server and the netcoredbg debug adapter, and
 // returns the API. The F5 experience (configuration provider, build before launch, external
 // terminal, browser, hot reload) stays in the host extension; here a launch configuration must name
 // the program itself.
 
+import { existsSync } from "node:fs";
 import * as vscode from "vscode";
 import type { CSharpLanguageServerApi } from "./api.js";
 import { DEBUG_TYPE, unpackConfig } from "./debug/debugConfig.js";
 import { DebuggerStateStore } from "./debug/debugState.js";
 import { clearDebuggerCache } from "./debug/netcoredbgDownloader.js";
 import { NetcoredbgDescriptorFactory } from "./debug/netcoredbgAdapter.js";
-import { setHostProjects, setHostSolution, hostSolution } from "./host/hostWorkspace.js";
+import { createApi } from "./host/apiImpl.js";
 import { activateLanguageServer } from "./languageServer/activate.js";
-import { COMMANDS } from "./identity.js";
+import { COMMANDS, LANGUAGE_SERVER_SECTION } from "./identity.js";
 import { setBuildConfiguration } from "./solutionExplorer/buildConfiguration/buildConfigurationState.js";
 
 export function activate(context: vscode.ExtensionContext): CSharpLanguageServerApi {
   activateDebugAdapter(context);
   const { controller, state } = activateLanguageServer(context);
-
-  const running = () => {
-    const client = controller.languageClient;
-    if (!client) {
-      throw new Error("The C# language server is not running.");
-    }
-    return client;
-  };
-
-  return {
-    apiVersion: 1,
-    async openSolution(solutionFile) {
-      // The language server's own listener (languageServer/activate.ts) restarts it when needed.
-      setHostSolution(solutionFile);
-    },
-    async openProjects(projectFiles) {
-      // The listener only restarts when the solution changed; loose projects replacing loose projects
-      // need the restart here.
-      const listenerRestarts = state.status.solution !== undefined && hostSolution() === undefined;
-      setHostProjects(projectFiles);
-      if (!listenerRestarts && state.status.phase === "running") {
-        await controller.restart();
-      }
-    },
-    async setBuildConfiguration(name) {
-      setBuildConfiguration(name);
-    },
-    sendServerRequest(type, params, token) {
-      return running().sendRequest(type as string, params, token);
-    },
-    sendServerNotification(method, params) {
-      return running().sendNotification(method, params);
-    },
-    get status() {
-      return state.status;
-    },
-    onDidChangeStatus: state.onDidChange,
+  return createApi({
+    state,
+    restart: () => controller.restart(),
+    followBuildConfiguration: () => controller.followBuildConfiguration(),
+    setBuildConfiguration,
+    client: () => controller.languageClient,
+    loadMode: () => vscode.workspace.getConfiguration(LANGUAGE_SERVER_SECTION).get<string>("loadMode", "auto"),
+    fileExists: existsSync,
     debugType: DEBUG_TYPE,
-  };
+  });
 }
 
 export function deactivate(): void {}
