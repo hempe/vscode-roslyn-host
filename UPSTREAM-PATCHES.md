@@ -22,6 +22,21 @@ On his side the messages name his `csharpSolutionExplorer.*` settings; here they
 `src/identity.ts` (the merge of `coexistence` moved the two literals in `roslynAcquire.ts` and
 `netcoredbgAcquire.ts` to it).
 
+## Branch `server-extensions` (extension assemblies, small gaps)
+
+| Commit | What | His files |
+| --- | --- | --- |
+| 093981e | Fix: the server is started with `--telemetryLevel off` (its default is `all`) | `src/languageServer/roslynServer.ts` |
+| 0c866f7 | Seam: the launch takes extension assemblies (`--extension`) and a hook that sees every request's params; `status.serverExtensions`; `followServerExtensions()` | `roslynServer.ts`, `roslynClient.ts`, `languageServerController.ts`, `activate.ts`, `serverState.ts` |
+| 666caeb | Fix: a setting for each of the server's 13 inlay hint options (Microsoft's names read too); Razor's filter follows them | `serverConfiguration.ts`, `roslynClient.ts` (settings in `package.json`: his namespace on his side) |
+| 902ff0a | Fix: a start leaves the phase `stopped` at once | `languageServerController.ts` |
+| bb3d24f | Fix: a compressed download is checked by its unpacked bytes | `src/shared/httpDownload.ts` |
+| caf901b | Fix: Install .NET Runtime when no .NET 10+ is found (dotnet-install at a pinned commit, SHA-512 checked) | `dotnetRuntime.ts`, `startFailure.ts`, `languageServerController.ts`, `src/shared/downloadPins.ts`, `scripts/update-download-pins.ts` (new: `runtimeInstall.ts`) |
+
+Not his: `src/host/serverExtensions.ts`, the API member `addServerExtensions`, and
+`src/languageServer/{sourceGenerators,projectContext,projectContextPicker}.ts` (new files he could
+take as they are, with his ids in `identity.ts`).
+
 ## Branch `windows-tests` (tests on Windows)
 
 | Commit | What | His files |

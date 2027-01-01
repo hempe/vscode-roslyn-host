@@ -13,7 +13,32 @@ The code comes from [C# Solution Explorer](https://github.com/Jomblebee/csharp-s
 - VS Code Marketplace: `<marketplace link>`
 - Open VSX: `<open vsx link>`
 
-Needs a .NET SDK on the machine (`dotnet --version`).
+Needs a .NET SDK on the machine (`dotnet --version`). The server itself runs on .NET 10 or newer.
+
+- **No .NET 10 runtime?** The message that says so has an **Install .NET Runtime** button. It
+  installs the .NET runtime alone into this extension's storage, for the server only: no PATH, no
+  system folders. It uses Microsoft's `dotnet-install` script from a pinned commit of
+  [dotnet/install-scripts](https://github.com/dotnet/install-scripts), checked against its pinned
+  SHA-512 before it runs.
+- **No telemetry.** The server is started with `--telemetryLevel off` (its own default is `all`).
+  The extension sends nothing either.
+
+## In the editor
+
+Besides IntelliSense, diagnostics and the rest, a few things you set or run:
+
+- **Inlay hints.** `inlayHints.parameterNames` (`none`, `literals`, `all`) and `inlayHints.types`
+  (`none`, `var`, `all`) set them in two steps. For finer control, each of the server's 13 options has
+  a setting of its own, named as in Microsoft's C# extension (for example
+  `csharpLanguageServer.server.inlayHints.enableInlayHintsForLambdaParameterTypes`). A setting you set
+  wins over the two summary settings. Microsoft's own names (`dotnet.inlayHints.*`,
+  `csharp.inlayHints.*`) in your settings count too, so settings you had there keep working.
+- **Project context.** A file of a multi-targeted project (`<TargetFrameworks>net10.0;net8.0</TargetFrameworks>`)
+  is read for one framework at a time, which decides what `#if NET8_0` means for IntelliSense and
+  errors. The `{}` item next to "C#" in the status bar names it; **Change Project Context…** picks
+  another. Other extensions can run the command with a file and `{ projectName, tfm }`, as with
+  Microsoft's `csharp.changeProjectContext`.
+- **Rerun Source Generators.** Runs every source generator again and updates the generated files.
 
 ## Plays well with others
 
@@ -45,7 +70,8 @@ All ids are in its own namespace, `csharpLanguageServer`:
 | --- | --- |
 | Server settings | `csharpLanguageServer.server.*` (for example `csharpLanguageServer.server.enabled`) |
 | Debugger settings | `csharpLanguageServer.debug.*` (`version`, `debuggerPath`, `logging`) |
-| Commands | `csharpLanguageServer.restart`, `.start`, `.stop`, `.showMenu`, `.showLogs`, `.openCacheFolder`, `.clearCache`, `csharpLanguageServer.debug.clearCache` |
+| Commands | `csharpLanguageServer.restart`, `.start`, `.stop`, `.showMenu`, `.showLogs`, `.openCacheFolder`, `.clearCache`, `.rerunSourceGenerators`, `.changeProjectContext`, `csharpLanguageServer.debug.clearCache` |
+| Project context status item | `csharpLanguageServer.projectContext` |
 | Status view (Explorer) | `csharpLanguageServer.status` |
 | Debug type | `csharpLanguageServer.dotnet` (netcoredbg today; the type names no debugger, so another can take its place) |
 | Protocol trace setting | `csharpLanguageServer.server.trace.server` |
@@ -84,6 +110,10 @@ Talking to the server:
 - `applyCodeAction(action)`: resolves and applies a code action the server offered, such as "Suppress in source" from a "Suppress or configure issues" group.
 - `status` and `onDidChangeStatus`: the phase (`downloading`, `running`, `msExtConflict`, ...), the loaded solution or projects, Razor, what it is doing.
 
+Server extensions (.NET assemblies loaded into the server, see below):
+
+- `addServerExtensions(assemblyPaths)`: loads them; a running server restarts once. `status.serverExtensions` lists what it loaded.
+
 Debugging:
 
 - `debugType`: the type to launch (`program`, `args`, `cwd`, `env`, `stopAtEntry`) or attach (`processId`) with. The caller builds the program first.
@@ -95,6 +125,54 @@ Hooks of a host (`registerHost`, all optional):
 - `restore(project, { force })`: the host's restore for projects restored on another machine (the restore check); the server waits for it. A project never restored is restored by the server itself.
 - `assetsFile(project)`: where the project's project.assets.json is.
 - `restartDebugSession(session, config, slowStart)`: how a session that asked to restart starts again.
+
+### Server extensions
+
+An extension can put its own .NET code into the server: code refactoring providers, analyzers, and
+message handlers it calls itself (Shinobi .NET Studio's refactorings are such an assembly). This is
+Roslyn's `--extension`, which Microsoft's C# extension fills from `csharpExtensionLoadPaths`.
+
+Two ways to name the assemblies:
+
+- **In the manifest**, as for the C# extension. They load at the first start, with no restart.
+
+  ```jsonc
+  // package.json
+  "contributes": { "csharpExtensionLoadPaths": ["out/server/MyRefactorings.dll"] }
+  ```
+
+- **With the API**, full paths. A running server restarts once to load them (the server loads
+  extensions only when it starts); the promise resolves when it runs with them.
+
+  ```ts
+  const registration = await api.addServerExtensions([context.asAbsolutePath("out/server/MyRefactorings.dll")]);
+  ```
+
+Razor keeps working: the server loads its own Razor extension by itself, and this extension never
+passes that one. Assemblies of `ms-dotnettools.*` extensions (C# Dev Kit) are not loaded; they need
+Microsoft's services.
+
+Message handlers (`IExtensionDocumentMessageHandler`) are reached with `sendServerRequest`, as with
+the C# extension's `experimental.sendServerRequest`: activate the assembly once per server start,
+then send messages to a handler by its full class name.
+
+```ts
+await api.sendServerRequest("server/_vs_activateExtension", { assemblyFilePath: dll });
+const reply = await api.sendServerRequest("textDocument/_vs_dispatchExtensionMessage", {
+  textDocument: { uri: document.uri.toString() },
+  messageName: "My.Refactorings.RenameThingHandler",
+  message: JSON.stringify({ position: { line: 4, character: 13 } }),
+  assemblyFilePath: dll,
+});
+const answer = JSON.parse((reply as { response: string }).response); // the handler's JSON answer
+```
+
+After a restart (`status` goes through `restarting`) the server has forgotten the activation:
+activate again. The e2e checks load Shinobi .NET Studio's refactorings this way, offer its Move Type
+to Namespace as a code action and apply it (`moveTypeNamespace` in
+[test/api-consumer/src/extension.ts](test/api-consumer/src/extension.ts)).
+
+### The test extension
 
 The tiny extension in [test/api-consumer](test/api-consumer) depends on this one and calls every member; the checks in [test/e2e](test/e2e) drive it in a real VS Code.
 
