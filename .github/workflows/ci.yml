@@ -1,7 +1,7 @@
 name: CI
 
 # Every push to a branch and every pull request: types, lint, unit tests, the bundle and a .vsix
-# (with its contents and size checked) on Linux, Windows and macOS; then the tests in a real VS Code.
+# (with its contents and size checked) on Linux, Windows and macOS; alongside, the tests in a real VS Code.
 # macOS runs but never blocks (continue-on-error): runners are scarce and slow to get.
 
 on:
@@ -81,9 +81,10 @@ jobs:
       # Only lists them (in the run's summary); the release workflow fails on them.
       - run: npm run check:placeholders -- --report
 
+  # Not `needs: build`: a macOS build that never gets a runner is cancelled, not failed, and that
+  # skipped the Linux and Windows VS Code tests too. These jobs set themselves up and run alongside.
   integration:
     name: VS Code tests (${{ matrix.os }})
-    needs: build
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
