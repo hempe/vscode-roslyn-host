@@ -6,8 +6,8 @@
 
 import * as fs from "node:fs";
 
-/** netcoredbg's literal placeholder for a thread with no managed name. */
-const UNNAMED = "<No name>";
+/** The placeholders for a thread with no managed name: netcoredbg's and SharpDbg's. */
+const UNNAMED = new Set(["<No name>", "<No Name>"]);
 
 export interface DapThread {
   id?: unknown;
@@ -23,7 +23,7 @@ export type CommReader = (tid: number) => string | undefined;
  */
 export function describeThread(thread: DapThread, readComm: CommReader = readCommFromProc): string | undefined {
   const name = typeof thread.name === "string" ? thread.name : undefined;
-  if (name !== undefined && name !== UNNAMED && name.trim() !== "") {
+  if (name !== undefined && !UNNAMED.has(name) && name.trim() !== "") {
     return name;
   }
   const tid = typeof thread.id === "number" && Number.isInteger(thread.id) && thread.id > 0 ? thread.id : undefined;
